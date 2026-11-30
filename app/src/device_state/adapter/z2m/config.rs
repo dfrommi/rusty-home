@@ -86,7 +86,7 @@ pub fn default_z2m_state_config() -> Vec<(&'static str, Z2mChannel)> {
         // THERMOSTATS
         //
         (
-            "living_room/radiator_thermostat_big_sonoff",
+            "living_room/radiator_thermostat_big_sonoff_v2",
             Z2mChannel::SonoffThermostat(Radiator::LivingRoomBig),
         ),
         (
@@ -98,15 +98,15 @@ pub fn default_z2m_state_config() -> Vec<(&'static str, Z2mChannel)> {
             Z2mChannel::SonoffThermostat(Radiator::Kitchen),
         ),
         (
-            "bedroom/radiator_thermostat_sonoff",
+            "bedroom/radiator_thermostat_sonoff_v2",
             Z2mChannel::SonoffThermostat(Radiator::Bedroom),
         ),
         (
-            "room_of_requirements/radiator_thermostat_sonoff",
+            "room_of_requirements/radiator_thermostat_sonoff_v2",
             Z2mChannel::SonoffThermostat(Radiator::RoomOfRequirements),
         ),
         (
-            "bathroom/radiator_thermostat_sonoff",
+            "bathroom/radiator_thermostat_sonoff_v2",
             Z2mChannel::SonoffThermostat(Radiator::Bathroom),
         ),
         //

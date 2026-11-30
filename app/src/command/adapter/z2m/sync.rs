@@ -42,12 +42,12 @@ struct SonoffThermostatExtTempSync {
 impl SonoffThermostatExtTempSync {
     fn new(radiator: Radiator, mqtt_sender: MqttSender) -> Self {
         let device_id = match radiator {
-            Radiator::Bedroom => "bedroom/radiator_thermostat_sonoff",
-            Radiator::LivingRoomBig => "living_room/radiator_thermostat_big_sonoff",
+            Radiator::Bedroom => "bedroom/radiator_thermostat_sonoff_v2",
+            Radiator::LivingRoomBig => "living_room/radiator_thermostat_big_sonoff_v2",
             Radiator::LivingRoomSmall => "living_room/radiator_thermostat_small_sonoff_v2",
-            Radiator::RoomOfRequirements => "room_of_requirements/radiator_thermostat_sonoff",
+            Radiator::RoomOfRequirements => "room_of_requirements/radiator_thermostat_sonoff_v2",
             Radiator::Kitchen => "kitchen/radiator_thermostat_sonoff_v2",
-            Radiator::Bathroom => "bathroom/radiator_thermostat_sonoff",
+            Radiator::Bathroom => "bathroom/radiator_thermostat_sonoff_v2",
         };
 
         Self {

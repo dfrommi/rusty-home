@@ -40,6 +40,24 @@ Two radiators share one zone: `LivingRoomBig` + `LivingRoomSmall` both map to `H
 
 - The TRV's decision input is the **injected external temp** (room temp, pushed by `Z2mSensorSyncRunner` with `temperature_sensor_select: external`). Its own `local_temperature` sensor is unreliable and unused. If a device silently falls back to `local_temperature`, `is_heating` (below) — and every downstream decision — is wrong with no error surfacing.
 
+### Enabling heating versus starting a heating cycle
+
+**Observed on the current-generation TRV:** changing only `heating_valve_position` while idle did not start heating. Sending it together with `system_mode: heat` did. Rewriting heat mode can therefore start heating inside the temperature band, even when heat mode was already enabled. The earlier interpretation that any configuration change starts heating was too broad.
+
+`HeatingEnabled::Radiator(radiator)` records received mode feedback as a boolean in device state and passes it through to the same home-state item. A reported `heat` maps to true; any other reported mode maps to false so the command flow can correct it. An omitted mode does not produce a new value. Enabled does **not** mean actively heating: `HeatingDemand::Radiator(radiator) > 0%` indicates active heating.
+
+`HeatingTargetState::Heat` contains `start_heating: bool`. On an executed heating command:
+
+- Send the full temperature-band and valve-opening/closing configuration, even if those values match feedback. Older TRVs sometimes ignored settings that Z2M nevertheless reported as applied; avoid a general changed-fields-only payload.
+- Include `system_mode: heat` only if `start_heating` is true. The caller uses received `HeatingEnabled` feedback to decide whether to request a start.
+- Off commands continue to send `system_mode: off` and the full off configuration.
+
+The command service uses its existing snapshot only for command reflection; neither the dispatcher nor the Z2M executor receives the snapshot or enabled-state feedback. The executor translates the command's start request into a heat-mode write. There is no cache of sent modes. Command reflection checks enabled feedback as well as the existing setpoints and configured demand. An explicit start is only reflected when active heating is also reported. Missing required feedback produces an error, not an assumption that heating is enabled.
+
+`FollowTargetHeatingDemand` always applies target demand and setpoints; it does not preserve old settings while idle. It sets `start_heating = !HeatingEnabled`, so a start request clears when feedback confirms heating is enabled. Later idle periods do not themselves request another start. A future caller can deliberately request a start while already enabled, but must stop issuing that request after completion; the flag is not an ongoing in-band heating policy. Comfort-entry triggering and its request lifecycle are not implemented yet.
+
+Implementation: `app/src/device_state/adapter/z2m/mod.rs`, `app/src/home_state/items/heating/heating_enabled.rs`, `app/src/command/domain/set_heating.rs`, and `app/src/command/adapter/z2m/mod.rs`.
+
 ## Two-time-scale control
 
 ```
@@ -53,7 +71,7 @@ TargetHeatingDemand ─► valve_opening_degree ─┘   (open  = opening_degree
 room temp ─► Z2mSensorSyncRunner ─► external_temperature_input
 ```
 
-1. **Inner loop (TRV hysteresis)** — the crude on/off regulator that actually stops heating ("heat until too warm"). The app only *observes* it via `guess_is_heating_from_hyserisis` (a reimplementation of the relay, not a guess about a PID).
+1. **Inner loop (TRV hysteresis)** — the crude on/off regulator that actually stops heating ("heat until too warm"). The app observes activity through the TRV's reported `running_state` and configured heating opening.
 2. **Outer loop (app)** — occasionally adjusts the flip point (setpoint band) and the on-amplitude (`TargetHeatingDemand`, stepped ±3–7% per re-evaluation).
 
 The **duty cycle is not controlled**: it emerges from room thermal mass, flow temperature, and the ±0.2…1.0 °C band. The **amplitude is the only lever the app pulls**, coarsely and slowly. The surface-temp sensors exist to *observe* what a given amplitude actually does, because "20% open" delivers different heat on different days.
@@ -68,10 +86,11 @@ The **duty cycle is not controlled**: it emerges from room thermal mass, flow te
 | `SetPoint` | `home_state/items/heating/set_point.rs` | `Range<DegreeCelsius>` | the flip thresholds (band) |
 | `TargetHeatingAdjustment` | `home_state/items/heating/target_heating_adjustment.rs` | `AdjustmentDirection` | signed ladder −3…+2, from two strategies |
 | `TargetHeatingDemand` | `home_state/items/heating/target_heating_demand.rs` | `Percent` | the on-amplitude (step controller) |
-| `HeatingDemand` | `home_state/items/heating/heating_demand.rs` | `Percent` | "is it heating" (model) + `BarelyWarmSurface` estimator |
-| `HeatingDemandLimit` | `home_state/items/heating/heating_demand_limit.rs` | `Range<Percent>` | valve on/off positions, Current = readback, Target = 0..demand |
-| rule | `automation/domain/action/heating/follow_target_heating_demand.rs` | `Command::SetHeating` | bundles `SetPoint::Target` + `HeatingDemandLimit::Target` |
-| executor | `command/adapter/z2m/mod.rs::set_sonoff_heating` | MQTT | maps to setpoint + accuracy + opening/closing degree |
+| `HeatingDemand` | `home_state/items/heating/heating_demand.rs` | `Percent` | reported active demand + `BarelyWarmSurface` estimator |
+| `HeatingDemandLimit` | `home_state/items/heating/heating_demand_limit.rs` | `Percent` | Current = configured heating opening readback |
+| `HeatingEnabled` | `home_state/items/heating/heating_enabled.rs` | `bool` | received heating-enabled feedback, independent of active heating |
+| rule | `automation/domain/action/heating/follow_target_heating_demand.rs` | `Command::SetHeating` | bundles target band + target demand; requests a start when heating is disabled |
+| executor | `command/adapter/z2m/mod.rs::set_heating` | MQTT | sends full settings, with heat mode only when `start_heating` is requested |
 | sync | `command/adapter/z2m/sync.rs::Z2mSensorSyncRunner` | MQTT | pushes room temp into TRV as external input |
 
 Shared helpers live in `home_state/items/heating/mod.rs`: `HeatingAdjustmentStrategy`, `ControlLimits`, `radiator_strategy`, `setpoint_strategy`, `setpoint_for_mode`.
@@ -116,7 +135,7 @@ The lower band is **intentionally dead** — the "increase because below setpoin
 
 ### Target demand (step controller, `target_heating_demand.rs`)
 
-Steps from the **current on-position readback** (`HeatingDemandLimit::Current.to()`):
+Steps from the **current on-position readback** (`HeatingDemandLimit::Current`):
 ```
 adjustment == MustOff                                  → 0
 !is_heating && adjustment ≤ Hold                        → barely_warm   (arm on-position)
@@ -148,14 +167,14 @@ Scans the last 3 h of (surface − room) temperature vs demand; finds the smalle
 
 ### is_heating (feedback)
 
-`HeatingDemand::Radiator` = `guess_is_heating_from_hyserisis(setpoint, room_temp_history)` — a faithful reimplementation of the relay: below lower setpoint → heating, above upper → not, in-between → hysteresis on last boundary crossing. Returns the valve limit readback (`to()` if heating, `from()` otherwise). Consumed as `is_heating_now = value > 0`.
+`HeatingDemand::Radiator` passes through `device_state::HeatingDemand`. The Z2M adapter maps `running_state: idle` to 0% and `running_state: heat` to the configured heating opening (`valve_opening_degree` or `heating_valve_position`). It emits active demand when both fields are present. Consumers use `is_heating_now = value > 0`.
 
-**`device_state::HeatingDemand` is dead** — defined, read back from DB, plotted in Grafana, but never written by any adapter. `trust_device_reading` (the pre-2026-02-08 path) always returned `None`.
+This is independent of `HeatingEnabled`: an enabled TRV can be idle. Mode feedback controls whether heat mode needs correcting; active-demand feedback confirms an explicit heating start.
 
 ## Runtime cadence & throttling
 
 - Home state recalculates on `DeviceStateEvent::Changed` (50 ms debounce) and a 30 s timer; planning runs on every `SnapshotUpdated` and a 30 s timer over the last snapshot.
-- The real throttle is **state reflection, not time**: `should_execute` skips if the same source and command ran less than 30 s ago while feedback propagates, or if `is_reflected_in_state` (the TRV already reports the target setpoint + demand limit). A *different* command (for example, a changed demand value) is not blocked by the 30-second guard.
+- The command service uses **state reflection** plus a 30-second same-command guard while feedback propagates. `SetHeating::command_state` checks the target band, configured demand, and enabled state; explicit start requests also require positive active demand. A different command (for example, a changed demand value) is not blocked by the 30-second guard.
 - `adjustment_needed` gates the step controller: no change within 30 s of the valve's last physical move; force re-eval after 10 min or on mode change.
 
 ## Control approaches tried (chronological)
@@ -197,13 +216,13 @@ What remains viable (as of Aug 2026):
 
 ## Calendar-gated feature flags
 
-Runtime branches on `DateTime::from_static_iso(...).is_passed()`: `heating_demand.rs` `2026-02-08` (hysteresis `is_heating`), `set_point.rs` `2025-11-22` (RoR target setpoint) and `2025-12-21` (all others). All passed as of Aug 2026 → hysteresis + `setpoint_for_mode` are active everywhere; the old fallbacks are unreachable.
+Earlier implementations used `DateTime::from_static_iso(...).is_passed()` branches in `heating_demand.rs` (`2026-02-08`, inferred hysteresis activity) and `set_point.rs` (`2025-11-22` and `2025-12-21`, target setpoints). The current providers no longer use these branches: activity comes from device feedback and target setpoints use `setpoint_for_mode`.
 
 ## Dead code & rough edges
 
 - **Cold-start factors are unreachable**: `MustIncrease`/`ShouldIncrease` both require `is_heating == true`, but cold start is by definition `is_heating == false`. The real cold start is the `barely_warm` arm; `cold_start_should/must_factor` is dead.
 - **Lower-band increase rule** commented out (see above).
-- **`device_state::HeatingDemand`** never written (see above).
+
 - **Name collisions** between `device_state` and `home_state` layers: `HeatingDemand`, `HeatingDemandLimit`, `SetPoint`, `Temperature` all exist in both with different semantics. Two distinct structs are both named `HeatingDemandStateProvider` (`heating_demand.rs` and `target_heating_demand.rs`).
 - **`HeatingAdjustmentStrategy`** has `min`/`max`/`min_heatup` marked `#[allow(dead_code)]` ("offloaded for now to the device").
 - **`Z2mSensorSyncRunner` lives in `command`** though it is not a command — it's a sensor sync (architecture-review P9).
@@ -242,4 +261,4 @@ Every indicator works until a confound moves, then it lies. This rules out both 
 
 - `DataFrame` deduplicates consecutive identical values — timestamps mark when a value *became* active (see AGENTS.md "Core Types & Time DSL").
 - `SetPoint::Target` is derived from mode; `SetPoint::Current` is the device readback. `is_reflected_in_state` compares Current against the commanded Target — the command is considered "done" when the TRV reports it.
-- `FollowTargetHeatingDemand` never returns `Skip` — it either produces a `SetHeating` or errors (missing `SetPoint::Target`/`HeatingDemandLimit::Target`). So the planner's "first non-Skip wins" doesn't apply to heating (each radiator has exactly one rule); throttling happens entirely in `should_execute`/`adjustment_needed`.
+- `FollowTargetHeatingDemand` never returns `Skip` — it produces a `SetHeating` or errors if required state is missing. `PauseHeatingForVentilation` has higher priority. Command execution uses received state to check reflection and to avoid redundant heat-mode writes.

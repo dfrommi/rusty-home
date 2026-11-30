@@ -75,6 +75,7 @@ pub enum HomeStateValue {
     FanActivity(FanActivity, FanAirflow),
     HeatingDemand(HeatingDemand, Percent),
     HeatingDemandLimit(HeatingDemandLimit, Percent),
+    HeatingEnabled(HeatingEnabled, bool),
     PowerAvailable(PowerAvailable, bool),
     Presence(Presence, bool),
     RelativeHumidity(RelativeHumidity, Percent),
@@ -150,6 +151,9 @@ impl DerivedStateProvider<HomeStateId, HomeStateValue> for HomeStateDerivedState
             HomeStateId::HeatingDemandLimit(id) => heating::heating_demand_limit::HeatingDemandLimitStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::HeatingDemandLimit(id, value)),
+            HomeStateId::HeatingEnabled(id) => heating::heating_enabled::HeatingEnabledStateProvider
+                .calculate_current(id, ctx)
+                .map(|value| HomeStateValue::HeatingEnabled(id, value)),
             HomeStateId::PowerAvailable(id) => power_available::PowerAvailableStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::PowerAvailable(id, value)),

@@ -12,8 +12,8 @@ use crate::core::timeseries::DataPoint;
 use crate::core::unit::{DegreeCelsius, KiloWattHours, Percent, Watt};
 use crate::device_state::adapter::{IncomingData, IncomingDataSource};
 use crate::device_state::{
-    DeviceAvailability, DeviceAvailabilityItem, DeviceStateValue, HeatingDemand, HeatingDemandLimit, PowerAvailable,
-    SetPoint, Temperature,
+    DeviceAvailability, DeviceAvailabilityItem, DeviceStateValue, HeatingDemand, HeatingDemandLimit, HeatingEnabled,
+    PowerAvailable, SetPoint, Temperature,
 };
 use infrastructure::{Mqtt, MqttInMessage, MqttSubscription};
 
@@ -255,6 +255,16 @@ fn parse_sonoff_thermostat(device_id: &str, thermostat: Radiator, payload: &str)
         ),
     };
 
+    if let Some(mode) = payload.system_mode.as_deref() {
+        result.push(
+            DataPoint::new(
+                DeviceStateValue::HeatingEnabled(HeatingEnabled::Radiator(thermostat), mode == "heat"),
+                payload.last_seen,
+            )
+            .into(),
+        );
+    }
+
     let is_off = payload.system_mode.as_deref() == Some("off");
     let (setpoint_lower_value, setpoint_upper_value) = if is_off {
         (DegreeCelsius(0.0), DegreeCelsius(0.0))
@@ -465,6 +475,51 @@ mod tests {
                 assert_eq!(demands, vec![DeviceStateValue::HeatingDemandLimit(expected_id, Percent(35.0))]);
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn heating_enabled_comes_from_reported_mode_not_active_demand() -> anyhow::Result<()> {
+        for radiator in Radiator::variants() {
+            for mode in ["heat", "off", "unexpected"] {
+                for running_state in ["idle", "heat"] {
+                    let payload = serde_json::json!({
+                        "system_mode": mode,
+                        "running_state": running_state,
+                        "heating_valve_position": 12,
+                        "occupied_heating_setpoint": 20,
+                        "temperature_accuracy": -0.4,
+                        "local_temperature": 22,
+                        "external_temperature_input": 19,
+                        "last_seen": "2026-01-01T12:00:00Z",
+                    });
+                    let values = state_values(parse_sonoff_thermostat("radiator", *radiator, &payload.to_string())?);
+                    assert!(values.contains(&DeviceStateValue::HeatingEnabled(
+                        HeatingEnabled::Radiator(*radiator),
+                        mode == "heat",
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn missing_mode_does_not_invent_heating_enabled_feedback() -> anyhow::Result<()> {
+        let payload = serde_json::json!({
+            "heating_valve_position": 12,
+            "occupied_heating_setpoint": 20,
+            "temperature_accuracy": -0.4,
+            "local_temperature": 22,
+            "external_temperature_input": 19,
+            "last_seen": "2026-01-01T12:00:00Z",
+        });
+        let values = state_values(parse_sonoff_thermostat("radiator", Radiator::Kitchen, &payload.to_string())?);
+        assert!(
+            !values
+                .iter()
+                .any(|value| matches!(value, DeviceStateValue::HeatingEnabled(_, _)))
+        );
         Ok(())
     }
 

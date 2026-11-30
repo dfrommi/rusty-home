@@ -38,6 +38,7 @@ fn from_f64_value(id: DeviceStateId, value: f64) -> DeviceStateValue {
         DeviceStateId::FanActivity(id) => DeviceStateValue::FanActivity(id, value.into()),
         DeviceStateId::HeatingDemand(id) => DeviceStateValue::HeatingDemand(id, value.into()),
         DeviceStateId::HeatingDemandLimit(id) => DeviceStateValue::HeatingDemandLimit(id, value.into()),
+        DeviceStateId::HeatingEnabled(id) => DeviceStateValue::HeatingEnabled(id, bool_of(value)),
         DeviceStateId::IsRunning(id) => DeviceStateValue::IsRunning(id, bool_of(value)),
         DeviceStateId::LightLevel(id) => DeviceStateValue::LightLevel(id, value.into()),
         DeviceStateId::RelativeHumidity(id) => DeviceStateValue::RelativeHumidity(id, value.into()),
@@ -315,6 +316,24 @@ mod tests {
         drop(database);
         fs::remove_file(path)?;
 
+        Ok(())
+    }
+
+    #[test]
+    fn heating_enabled_feedback_round_trips_for_each_radiator() -> anyhow::Result<()> {
+        use crate::{core::domain::Radiator, device_state::HeatingEnabled};
+
+        let connection = Connection::open_in_memory()?;
+        let repository = SQLiteDeviceStateRepository::new(&connection)?;
+        for radiator in Radiator::variants() {
+            let id = HeatingEnabled::Radiator(*radiator);
+            for (enabled, timestamp) in [(false, t!(1 minutes ago)), (true, t!(now))] {
+                let value = DeviceStateValue::HeatingEnabled(id, enabled);
+                repository.save(&connection, DataPoint::new(value.clone(), timestamp))?;
+                let latest = repository.get_latest_for_device(&connection, &id.into())?;
+                assert_eq!(latest.map(|dp| dp.value), Some(value));
+            }
+        }
         Ok(())
     }
 

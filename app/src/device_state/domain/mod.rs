@@ -9,6 +9,7 @@ mod energy_saving;
 mod fan_activity;
 mod heating_demand;
 mod heating_demand_limit;
+mod heating_enabled;
 mod is_running;
 mod light_level;
 mod opened;
@@ -29,6 +30,7 @@ pub use fan_activity::FanActivity;
 #[allow(unused_imports)]
 pub use heating_demand::HeatingDemand;
 pub use heating_demand_limit::HeatingDemandLimit;
+pub use heating_enabled::HeatingEnabled;
 pub use is_running::IsRunning;
 pub use light_level::LightLevel;
 pub use opened::Opened;
@@ -50,6 +52,7 @@ pub enum DeviceStateValue {
     FanActivity(fan_activity::FanActivity, FanAirflow),
     HeatingDemand(heating_demand::HeatingDemand, Percent),
     HeatingDemandLimit(heating_demand_limit::HeatingDemandLimit, Percent),
+    HeatingEnabled(heating_enabled::HeatingEnabled, bool),
     IsRunning(is_running::IsRunning, bool),
     LightLevel(light_level::LightLevel, Lux),
     Opened(opened::Opened, bool),
@@ -95,6 +98,7 @@ impl From<&DeviceStateValue> for f64 {
             DeviceStateValue::TotalRadiatorConsumption(_, v) => v.into(),
             DeviceStateValue::CompletionTime(_, v) => v.unix_millis() as f64,
             DeviceStateValue::EnergySaving(_, v)
+            | DeviceStateValue::HeatingEnabled(_, v)
             | DeviceStateValue::IsRunning(_, v)
             | DeviceStateValue::Opened(_, v)
             | DeviceStateValue::PowerAvailable(_, v)

@@ -37,6 +37,7 @@ impl super::MetricsAdapter<DataPoint<HomeStateValue>> for HomeMetricsAdapter {
             HomeStateValue::EnergySaving(_, v) => default_with(v.into()),
             HomeStateValue::FanActivity(_, v) => default_with(f64::from(&v)),
             HomeStateValue::HeatingDemand(_, v) => default_with(f64::from(&v)),
+            HomeStateValue::HeatingEnabled(_, v) => default_with(v.into()),
             HomeStateValue::HeatingDemandLimit(_, v) => vec![Metric {
                 id: metric_id(&home_state_id, "max", vec![]),
                 timestamp,

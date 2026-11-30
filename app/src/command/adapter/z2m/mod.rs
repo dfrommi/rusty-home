@@ -75,17 +75,21 @@ fn heating_payload_v1(state: HeatingTargetState) -> serde_json::Value {
         HeatingTargetState::Heat {
             target_temperature,
             demand,
+            start_heating,
         } => {
             let temperature_accuracy =
                 round_to_one_decimal((target_temperature.to().0 - target_temperature.from().0).clamp(0.2, 1.0));
 
-            json!({
-                "system_mode": "heat",
+            let mut payload = json!({
                 "occupied_heating_setpoint": json_no_fraction_if_zero(target_temperature.to().0),
                 "valve_opening_degree": demand.0.round() as i64,
                 "valve_closing_degree": 100,
                 "temperature_accuracy": json_no_fraction_if_zero(-temperature_accuracy),
-            })
+            });
+            if start_heating {
+                payload["system_mode"] = json!("heat");
+            }
+            payload
         }
     }
 }
@@ -102,17 +106,21 @@ fn heating_payload_v2(state: HeatingTargetState) -> serde_json::Value {
         HeatingTargetState::Heat {
             target_temperature,
             demand,
+            start_heating,
         } => {
             let temperature_accuracy =
                 round_to_one_decimal((target_temperature.to().0 - target_temperature.from().0).clamp(0.2, 1.0));
 
-            json!({
-                "system_mode": "heat",
+            let mut payload = json!({
                 "occupied_heating_setpoint": json_no_fraction_if_zero(target_temperature.to().0),
                 "idle_valve_position": 0,
                 "heating_valve_position": demand.0.round() as i64,
                 "temperature_accuracy": json_no_fraction_if_zero(-temperature_accuracy),
-            })
+            });
+            if start_heating {
+                payload["system_mode"] = json!("heat");
+            }
+            payload
         }
     }
 }
@@ -141,6 +149,7 @@ mod tests {
             let state = HeatingTargetState::Heat {
                 target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
                 demand: Percent(demand),
+                start_heating: true,
             };
 
             assert_json_eq!(
@@ -176,6 +185,7 @@ mod tests {
             let state = HeatingTargetState::Heat {
                 target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
                 demand: Percent(demand),
+                start_heating: true,
             };
 
             assert_json_eq!(
@@ -188,6 +198,48 @@ mod tests {
                     "temperature_accuracy": -0.4,
                 })
             );
+        }
+    }
+
+    #[test]
+    fn heating_updates_without_a_start_request_send_all_other_settings_but_omit_mode() {
+        for demand in [0.0, 12.0, 35.6] {
+            for device_id in ["thermostat", "thermostat_v2"] {
+                let state = HeatingTargetState::Heat {
+                    target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
+                    demand: Percent(demand),
+                    start_heating: false,
+                };
+                let expected = if device_id.ends_with("v2") {
+                    json!({
+                        "occupied_heating_setpoint": 20,
+                        "idle_valve_position": 0,
+                        "heating_valve_position": demand.round() as i64,
+                        "temperature_accuracy": -0.4,
+                    })
+                } else {
+                    json!({
+                        "occupied_heating_setpoint": 20,
+                        "valve_opening_degree": demand.round() as i64,
+                        "valve_closing_degree": 100,
+                        "temperature_accuracy": -0.4,
+                    })
+                };
+                assert_json_eq!(heating_payload(device_id, state), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_start_rewrites_heat_even_when_heating_is_already_enabled() {
+        for device_id in ["thermostat", "thermostat_v2"] {
+            let state = HeatingTargetState::Heat {
+                target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
+                demand: Percent(12.0),
+                start_heating: true,
+            };
+            let payload = heating_payload(device_id, state);
+            assert_eq!(payload["system_mode"], "heat");
         }
     }
 

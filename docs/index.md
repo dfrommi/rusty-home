@@ -8,7 +8,7 @@ This is the complete map of project knowledge. Read the relevant pages before pl
 - Extend an existing topic before creating a new page. Create a page when a distinct topic needs its own explanation, not merely because a new source file exists.
 - Keep facts and rationale here, and task steps in skills. Point to current source for inexpensive API, enum, and configuration lookups instead of copying inventories or large templates.
 - Update the authoritative topic in the same change as its behavior. Replace superseded explanations; label retained history, observations, and proposals explicitly.
-- Record the source and conditions of non-obvious claims. Distinguish code behavior, device observations, and external theory. Dates are useful for observations, not proof of accuracy.
+- Record new project-specific constraints, observed device behavior, and design rationale in the relevant topic page. Include the source and conditions of non-obvious claims; distinguish code behavior, device observations, and external theory. Dates are useful for observations, not proof of accuracy.
 - Surface contradictions and confirm uncertain project knowledge with the user.
 - Add every new page here. Update the index and affected links when moving or removing a page.
 

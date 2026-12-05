@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 
 commit_hash=$(git rev-parse --short=8 HEAD)
-remote_build_dir=/opt/stacks/smart-home/build
+remote_build_dir=/root/build/rusty-home
 
 docker_build_args=
 if (($# > 0)); then

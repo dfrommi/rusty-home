@@ -42,10 +42,4 @@ Daily time ranges support crossing midnight.
 
 ## Documentation
 
-- [docs/index.md](docs/index.md) is the complete project knowledge map. Use it to locate relevant documentation before planning a change.
-- `docs/` holds project facts, constraints, and rationale. Skills guide workflows and link directly to these pages.
-- Read [core semantics](docs/core.md) when using history or units. Read [calculation physics](docs/calculations.md) before changing moisture/mould calculations or `dehumidify`. Read [heating control](docs/heating-control.md) before changing any heating state, heating rule, heating executor, or `Z2mSensorSyncRunner`.
-- Update the authoritative topic page in the same change when documented behavior changes. Replace superseded explanations; keep useful history clearly marked.
-- Record new project-specific constraints, observed device behavior, and design rationale in the relevant topic page. Follow the placement and evidence guidance in the index.
-- When adding, moving, or removing a page, update the index and affected links.
-- Surface conflicting claims before changing them. Confirm uncertain project knowledge with the user.
+Read `<repo-root>/docs/index.md` at the start of every conversation before working on the project. It contains the documentation rules and knowledge map.

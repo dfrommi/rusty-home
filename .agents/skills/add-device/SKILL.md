@@ -81,7 +81,7 @@ For live verification, agree the deployment and device action with the user befo
 
 ## 6. Close the integration
 
-Follow the documentation contract in `<repo-root>/AGENTS.md`. Review new or changed project facts, constraints, and device observations; update their authoritative topic pages and the index, or report why no documentation update is needed.
+Follow the documentation rules in `<repo-root>/docs/index.md`. Review new or changed project facts, constraints, and device observations; update their authoritative topic pages and the index, or report why no documentation update is needed.
 
 Summarize the completed state and control paths, HomeKit exposure, test results, and deferred work. Separate implemented behavior from behavior verified on the device.
 

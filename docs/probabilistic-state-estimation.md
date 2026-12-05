@@ -179,7 +179,7 @@ P = sigmoid_fitted(duration_of_continuous_presence)
 ```
 
 Parameterize the sigmoid by specifying two behavioral anchors:
-- "3 minutes continuous → probability 0.1" (just barely arrived)
+- "30 seconds continuous → probability 0.1" (just barely arrived)
 - "2.5 minutes → 0.9" (committed presence)
 
 This model is simple, interpretable, and directly expresses the intended behavior without needing training data.

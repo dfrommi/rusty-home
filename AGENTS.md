@@ -12,16 +12,16 @@ Smart-home collection and automation software.
 ## Workspace Layout
 
 - `app/` — main application crate (modules in `app/src/`)
-- `lib/macro/` — procedural derive macros (`StateEnumDerive`, `Id`, etc.)
-- `lib/infrastructure/` — cross-cutting infra (MQTT, event bus)
+- `lib/macro/` — procedural derive macros
+- `lib/infrastructure/` — cross-cutting infrastructure (MQTT, event bus)
 
 ## Development Lifecycle
 
 At the end of every task, run `cargo fmt` and `cargo clippy` and fix any new violations, then run `cargo test` and make sure all tests pass.
 
-## Core Types & Time DSL
+## Time DSL and DateTime
 
-The `t!` macro is used throughout the codebase as a time DSL:
+The `t!` macro is used throughout the codebase:
 
 ```rust
 t!(now)            // DateTime::now()
@@ -32,39 +32,20 @@ t!(10 minutes ago) // DateTime
 t!(in 5 hours)     // DateTime
 ```
 
-Three non-obvious behaviors in `app/src/core/`:
+`DateTime::now()` uses the Tokio task-local `FIXED_NOW` override. Use `DateTime::eval_timeshifted` for deterministic time-dependent tests. The override is not inherited by Rayon workers.
 
-- `DateTime::now()` uses a task-local override — use it in tests for deterministic time.
-- `DataFrame` deduplicates on insert: consecutive identical values are silently dropped. Timestamps mark when a value *became* active, not when the last message arrived.
-- Unit types (`DegreeCelsius`, `Percent`) divided by `Duration` produce `RateOfChange<T>`.
+Daily time ranges support crossing midnight.
 
 ## Code Style
 
 - Use `pub` instead of `pub(crate)`
 
-## System Architecture
+## Documentation
 
-See [ARCHITECTURE.md](.agents/ARCHITECTURE.md) for the full data-flow and module responsibilities.
-
-## Observability
-
-See [Observability Reference](.agents/observability.md) for the full Grafana datasource inventory, telemetry pipelines (OTLP + VictoriaMetrics), metric-to-code mappings, trace structure, and query patterns.
-
-## Module Reference
-
-For automation rules, commands, device states, home states, and HomeKit accessories, use the matching skill — the reference architecture is inlined there. The short docs below cover the remaining modules and only document what isn't self-evident from the code:
-
-| Path | Reference |
-| --- | --- |
-| `app/src/**` | [Module structure & wiring](.agents/instructions/app.md) |
-| `app/src/frontends/energy_meter/**` | [Energy meter frontend](.agents/instructions/energy-meter.md) |
-| `app/src/observability/**` | [Observability module](.agents/instructions/observability.md) |
-| `lib/infrastructure/**` | [Infrastructure (MQTT, event bus)](.agents/instructions/infrastructure.md) |
-| `lib/macro/**` | [Procedural macros](.agents/instructions/macro.md) |
-| `app/src/frontends/remote/**` | [Remote frontend](.agents/instructions/remote.md) |
-| `app/src/trigger/**` | [Trigger module](.agents/instructions/trigger.md) |
-
-## Domain Knowledge
-
-- [Calculation physics](docs/calculations.md) — theory/rationale behind home-state calculations (f_Rsi mould model, 3-Kelvin rule, dewpoint vs absolute humidity). **Read before touching any calculation item** (`RiskOfMould`, `DewPoint`, `AbsoluteHumidity`, `Temperature::BedroomCorner`) or the `dehumidify` rule.
-- [Heating control](docs/heating-control.md) — the physical setup, the TRV model, the full control chain, the environment constraints, and the design dead ends. **Read before touching any heating item** (`TargetHeatingMode`, `SetPoint`, `TargetHeatingAdjustment`, `TargetHeatingDemand`, `HeatingDemand`, `HeatingDemandLimit`), the `FollowTargetHeatingDemand` rule, the Z2M heating executor, or the `Z2mSensorSyncRunner`.
+- [docs/index.md](docs/index.md) is the complete project knowledge map. Use it to locate relevant documentation before planning a change.
+- `docs/` holds project facts, constraints, and rationale. Skills guide workflows and link directly to these pages.
+- Read [core semantics](docs/core.md) when using history or units. Read [calculation physics](docs/calculations.md) before changing moisture/mould calculations or `dehumidify`. Read [heating control](docs/heating-control.md) before changing any heating state, heating rule, heating executor, or `Z2mSensorSyncRunner`.
+- Update the authoritative topic page in the same change when documented behavior changes. Replace superseded explanations; keep useful history clearly marked.
+- Record new project-specific constraints, observed device behavior, and design rationale in the relevant topic page. Follow the placement and evidence guidance in the index.
+- When adding, moving, or removing a page, update the index and affected links.
+- Surface conflicting claims before changing them. Confirm uncertain project knowledge with the user.

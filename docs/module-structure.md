@@ -9,18 +9,11 @@ Composition root: `main.rs`. Each domain module lives in `<module>/`:
 
 **Client**: thin `Clone`-able `Arc<Service>` wrapper for cross-module calls. Exposed from module, not the service.
 
-## Existing modules
+## Module-specific patterns
 
-| Module | Pattern |
-|---|---|
-| `command/` | module + client + service |
-| `trigger/` | module + client + service |
-| `device_state/` | module + client + service |
-| `home_state/` | module + client (no service; module owns calculation loop) |
-| `automation/` | pure runner (reacts to `HomeStateEvent`) |
-| `observability/` | module + api (`api()` method) |
-| `frontends/remote/` | module + service (no client) |
-| `frontends/homekit/` | runner factory (`new_runner()` on config struct) |
+This is the common pattern, not a uniform interface. Read the module's composition and its topic page before extending it. Home state owns its calculation loop directly; device state has separate state and availability services; HomeKit uses a runner and a boxed accessory registry.
+
+See the [knowledge index](index.md) for each module's reference and [architecture](architecture.md) for the cross-module data flow.
 
 ## Adding a new module
 
@@ -31,7 +24,6 @@ Keep wiring in `mod.rs`, logic in `service.rs`, types in `domain/`, IO in `adapt
 
 - **Tests**: inline `#[cfg(test)] mod tests` in the same file as the code under test. Descriptive snake_case names describing scenario and expected outcome.
 - **New enum variants**: go into the existing module file (e.g. `Temperature::BedroomCorner` in `temperature.rs`), not new files.
-- **Monolithic `calculate_current`**: refactor into a dispatcher calling per-variant helpers when adding variants (see `risk_of_mould.rs`). Preserve existing logic in the helper.
-- **Trace calibration constants**: trace alongside computed values with `ctx.trace(id, "...", value)` (e.g. `t_room`, `t_outside`, `f_rsi`).
+- **Calculation conventions**: see [home state](home-state.md) for provider helpers, calibration traces, and missing-input behavior.
 - **Test builder helpers**: inline in test modules to reduce repetitive `DataPoint` construction.
 

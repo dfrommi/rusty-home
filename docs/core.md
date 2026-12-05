@@ -1,0 +1,30 @@
+# Core Types and Time Series
+
+Read this before using historical state or estimation helpers in calculations and rules. The time DSL and deterministic `DateTime` guidance live in `<repo-root>/AGENTS.md`. Current time APIs are in `app/src/core/time/`.
+
+## Timestamp semantics
+
+`DataFrame` drops consecutive identical values on insert. Timestamps mark when a value became active, not the arrival time of the latest identical message. Home-state calculation reuses the previous timestamp when its calculated value is unchanged.
+
+An elapsed-time check therefore measures the duration of the stored state, not sensor freshness. Device-state storage can also suppress changes within a measurement's minimum storage delta; use [availability](device-state.md) for receipt freshness.
+
+Source: `app/src/core/timeseries/dataframe.rs`, `app/src/home_state/calc/context.rs`.
+
+## Interpolation and historical features
+
+- `LastSeenInterpolator` holds the previous value: use it for booleans and categories.
+- `LinearInterpolator` interpolates between points: use it for continuous measurements where that assumption fits.
+- `fulfilled_since` captures an uninterrupted condition; an accumulated integral cannot distinguish every continuous and intermittent pattern.
+- `weighted_aged_sum` weights history by `exp(-age / tau)` and scales the integral to hours.
+- `weighted_aged_mean` normalizes the weighted sum. The implementation returns zero for zero total weight.
+- Tau is the time constant. Half-life is `tau * ln(2)`.
+
+Read `app/src/core/timeseries/` and `app/src/core/math.rs` for current signatures. For feature selection, parameter coupling, and fitting, see [probabilistic state estimation](probabilistic-state-estimation.md).
+
+## Units and mathematical models
+
+Reuse units in `app/src/core/unit/` before adding one. Units such as `DegreeCelsius` and `Percent` divided by `Duration` produce `RateOfChange<T>`. Ranges live in `app/src/core/range.rs`.
+
+Choose the simplest model that represents the intended relationship: direct mappings for sensors, established formulas for physics, smooth functions for continuous estimates, and discrete logic for genuinely discrete decisions. Sigmoid and tanh helpers live in `app/src/core/math.rs`.
+
+Related: [calculation physics](calculations.md), [home state](home-state.md), [commands and automation](commands-and-automation.md).

@@ -7,7 +7,7 @@ math is never silently re-derived or broken; if you change a formula, update thi
 in the same change.
 
 For the mathematical toolbox (sigmoids, weighted aging, state machines) see
-`docs/probabilistic-state-estimation.md`.
+[probabilistic state estimation](probabilistic-state-estimation.md).
 
 ## 1. Fundamental quantities
 
@@ -25,10 +25,15 @@ saturation-vapor-pressure core, `a=7.5, b=237.3` above 0 °C; `7.6, 240.7` below
 
 Same items, in g/m³.
 
-- **Conserved under heating/cooling** — the right quantity for ventilation decisions
-  (indoor vs outdoor moisture). Dew point is *not* conserved: heating a room lowers
-  its dew point relative to the outdoor one even though the absolute moisture is
-  unchanged.
+- **Mass per volume**, not a generally conserved quantity under heating/cooling:
+  air expansion changes the volume. At approximately constant pressure, heating
+  without adding or removing water lowers relative humidity but leaves vapor
+  pressure and dew point approximately unchanged.
+- Dew point is therefore a valid indoor/outdoor moisture comparison at similar
+  pressure. Absolute humidity is also useful, but comparing values at different
+  temperatures requires care about volume. Mixing ratio (water mass per dry-air
+  mass) is conserved for a parcel without moisture exchange or condensation.
+- These definitions do not by themselves select or calibrate an automation threshold.
 
 ## 2. The mould risk model
 
@@ -57,7 +62,8 @@ margin = T_surface_corner − DewPoint_room
 - `margin ≥ 5 K` → conservative safe zone (~70 % surface RH)
 
 Risk is `margin < 3.0 K` on a **weighted-aged mean** (`weighted_aged_mean(tau, ...)`
-over a lookback window, `tau` = aging half-life).
+over a lookback window, `tau` = time constant; half-life = `tau × ln(2)`).
+See [core semantics](core.md) and `app/src/core/math.rs`.
 
 ### Per-room wiring (as currently implemented)
 
@@ -82,9 +88,10 @@ TODO to adapt the window seasonally (longer in summer, shorter in winter).
   room temperature — it fires constantly in warmer weather where mould risk is low.
   Code TODO: derive the threshold from room temperature. Relative gates were already
   added: the mould-risk gate and a "dew point within 4 K of outside → skip" gate.
-- **The indoor/outdoor moisture comparison should use absolute humidity**, not dew
-  point diff (see §1 — dew point isn't conserved under heating). The dehumidify rule
-  still uses a 4 K dew-point diff; `AbsoluteHumidity` items exist but are not yet used.
+- **The indoor/outdoor threshold needs calibration.** The dehumidify rule uses a
+  4 K dew-point difference. Heating alone is not a reason to replace this with
+  absolute humidity (§1). Choosing a different quantity or threshold requires
+  agreement on the intended drying behavior and validation against observed data.
 - **f_Rsi needs empirical calibration** (§2).
 - **Window tuning** — seasonal averaging windows (§2, bedroom).
 
@@ -94,3 +101,11 @@ TODO to adapt the window seasonally (longer in summer, shorter in winter).
 absolute humidity, surface temperature) over indirect proxies (relative humidity) when
 both convey the same information. Relative humidity alone mixes temperature and
 moisture, so thresholds on it break when temperatures shift.
+
+## Sources for moisture definitions
+
+- [Vaisala: The many faces of water vapor](https://www.vaisala.com/en/application-note/many-faces-of-water-vapor-relative-humidity-dewpoint-mixing-ratio) — vapor pressure, heating during ventilation, dew point, absolute humidity, and mixing ratio.
+- [National Weather Service: Dew Point vs Humidity](https://www.weather.gov/arx/why_dewpoint_vs_humidity) — dew point at constant pressure and the distinction from relative humidity.
+- Current project formulas and thresholds: `app/src/home_state/items/absolute_humidity.rs`, `dewpoint.rs`, `risk_of_mould.rs`, and `app/src/automation/domain/action/dehumidify.rs`.
+
+Related: [home state](home-state.md), [heating control](heating-control.md).

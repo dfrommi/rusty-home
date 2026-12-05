@@ -1,14 +1,8 @@
 # Observability Reference
 
-Where rusty-home's telemetry lives and how it's structured.
+Where rusty-home's telemetry lives and how it's structured. The deployment and datasource inventories below are reference knowledge, not a live status report. Confirm current UIDs, retention, dashboards, and alert state with Grafana or deployment configuration before relying on them.
 
-**When querying Grafana based on this reference**, load the relevant gcx skill first:
 
-- Querying metrics/logs/traces → `debug-with-grafana`
-- Investigating alerts → `investigate-alert`
-- Working with dashboards → `create-dashboard` or `manage-dashboards`
-
-If not installed: `gcx agent skills install --dir .agents create-dashboard debug-with-grafana investigate-alert manage-dashboards`
 
 ## Architecture
 
@@ -96,10 +90,15 @@ Labels: same `item`/`room` pattern.
 
 Special cases:
 
-- **Ranges** (`HeatingDemandLimit`, `SetPoint`) — split into two metrics with `_min`/`_max` suffix
+- **SetPoint range** — split into two metrics with `_min`/`_max` suffix
+- **HeatingDemandLimit** — a scalar exported with the historical `_max` suffix; no `_min` series
 - **TemperatureChange** — emits 4 metrics: `temperature_change_1m`, `_10m`, `_15m`, `_1h`
-- **TargetHeatingMode** — one-hot encoded with `enum_variant` label (`energy_saving`, `comfort`, `sleep`, `ventilation`, `away`, `manual`)
+- **TargetHeatingMode** — one-hot encoded with `enum_variant` label (`energy_saving`, `comfort`, `sleep`, `away`, `manual`)
 - **TargetHeatingAdjustment** — encoded as numeric: MustOff=-4, MustDecrease=-2, ShouldDecrease=-1, Hold=0, ShouldIncrease=+1, MustIncrease=+2
+
+### Buffering
+
+`app/src/observability/mod.rs` batches metrics: max 500 metrics or a 15-second flush interval. Timestamps are normalized to `now` when buffered rather than preserving the incoming state timestamp.
 
 ### Infra metrics (`grafanacloud-prom`)
 
@@ -133,8 +132,8 @@ Common starting points:
 # Command execution events for the Grafana command table
 {service_name="rusty-home"} | event="command_executed"
 
-# rusty-home planning changes (logged at INFO when plan differs from previous)
-{service_name="rusty-home"} |= "Planning result changed"
+# Command execution failures
+{service_name="rusty-home"} | event="command_error"
 
 # Z2M traffic for a specific device
 {service_name="zigbee2mqtt",device_id="bathroom/dehumidifier"}
@@ -147,46 +146,21 @@ Discover available label values: `gcx logs labels -d grafanacloud-logs -l <label
 
 **Pitfall:** `{job=~".+"}` returns nothing — `job` is not an indexed label. Always start with `service_name`.
 
-**Pitfall:** `app::automation::domain` logs are filtered to `warn` and above in rusty-home's config. Rule evaluation debug/trace messages only appear as span events in traces, not in Loki.
+**Pitfall:** log and trace filters can differ. Inspect the running monitoring configuration before assuming rule decision messages are available in Loki. A message may be retained as a trace span event even when its log level is filtered from log export.
 
 ---
 
-## Planning Loop Traces
+## Planning and Execution Traces
 
-Root span: `plan_for_home` (`app/src/automation/planner/mod.rs:15`), runs every ~30s, ~220ms, ~76 child spans.
+The planning root is `plan_for_home` in `app/src/automation/planner/processor.rs`. Planning runs on snapshots and its regular timer; duration and child-span count must be measured from current traces, not assumed from a historical sample.
 
-```
-plan_for_home
-├── SetPower[Dehumidifier]              ← resource span (one per CommandTarget)
-│   ├── block_automation::bathroom_...  ← rule (HomeAction) — skipped
-│   ├── dehumidify::bathroom            ← rule — skipped
-│   └── follow_default_setting::...     ← rule WON → execute_command
-│       └── execute_command
-│           └── should_execute          ← 3 dedup checks
-├── SetHeating[LivingRoomBig]
-│   └── follow_target_heating_demand::...
-│       └── execute_command → should_execute
-│           └── "is_reflected: true"    ← deduped: already in desired state
-├── ...
-└── "Planning result is unchanged" event
-```
+Resource spans override `otel.name` with the `CommandTarget` display. Action evaluation records `action` and `resource`. Command execution appears under `execute_command` in `app/src/command/service.rs` and records command type, target, state, source, user origin, and `outcome`.
 
-**Span naming:** Resource spans use `otel.name` override to the `CommandTarget` Display (e.g. `SetPower[Dehumidifier]`). Rule spans use the `HomeAction` Display (e.g. `dehumidify::bathroom`). Rule spans carry `action` and `resource` attributes.
+**A successful span does not prove backend delivery.** Reflected or deduplicated commands also produce successful outcomes. Use `outcome=executed` or the structured `command_executed` log event to identify a dispatch. Command execution failures produce `outcome=error` and `command_error` logs.
 
-**Span status:**
+See [commands and automation](commands-and-automation.md) for the authoritative execution decision table and in-memory repository semantics. There is no planner `should_execute` span in the current implementation.
 
-- `STATUS_CODE_OK` — rule triggered AND command passed all dedup checks and was forwarded to the backend. These are rare and show actual state changes.
-- `STATUS_CODE_UNSET` — rule skipped, or triggered but command was deduplicated. The steady state.
-- `STATUS_CODE_ERROR` — evaluation error.
-
-**Command deduplication** (`should_execute` in `app/src/automation/planner/processor.rs`):
-
-1. Same source and command executed less than 30s ago → skip while waiting for state feedback
-2. Already reflected in device or notification state → skip ("nothing to do")
-
-The last-execution record is maintained in memory by the automation planner. It is not read from command history or PostgreSQL. It is lost on restart, which allows commands to be retried after startup.
-
-All spans carry `code.file.path`, `code.line.number`, `code.module.name`, `busy_ns`, `idle_ns`, `thread.id`, `thread.name`. Span events contain the `tracing::info!`/`debug!` messages — rule evaluation logs at debug/trace level only appear here, not in Loki (because `app::automation::domain` is suppressed to `warn` in the log filter).
+Span events can contain rule decision messages. Inspect available span attributes and current export filters rather than assuming all traces carry the same enrichment fields.
 
 ---
 
@@ -203,10 +177,7 @@ All spans carry `code.file.path`, `code.line.number`, `code.module.name`, `busy_
 | Luftfeuchtigkeit | `dfpxq6p` | Humidity |
 | Sonoff debug | `dffpp9q` | Sonoff device debug |
 
-| Alert | State | Paused |
-| --- | --- | --- |
-| `Heating without Request` | inactive | no |
-| `Too many Z2M retries` | inactive | **yes** ⚠️ |
+Known alert names include `Heating without Request` and `Too many Z2M retries`. Query Grafana for current existence, firing state, and pause status; these are not stable documentation facts.
 
 ---
 

@@ -174,7 +174,7 @@ This is independent of `HeatingEnabled`: an enabled TRV can be idle. Mode feedba
 ## Runtime cadence & throttling
 
 - Home state recalculates on `DeviceStateEvent::Changed` (50 ms debounce) and a 30 s timer; planning runs on every `SnapshotUpdated` and a 30 s timer over the last snapshot.
-- The command service uses **state reflection** plus a 30-second same-command guard while feedback propagates. `SetHeating::command_state` checks the target band, configured demand, and enabled state; explicit start requests also require positive active demand. A different command (for example, a changed demand value) is not blocked by the 30-second guard.
+- The command service uses the execution classifications and guard documented in [commands and automation](commands-and-automation.md). `SetHeating::command_state` checks the target band, configured demand, and enabled state; explicit start requests also require positive active demand.
 - `adjustment_needed` gates the step controller: no change within 30 s of the valve's last physical move; force re-eval after 10 min or on mode change.
 
 ## Control approaches tried (chronological)
@@ -259,6 +259,6 @@ Every indicator works until a confound moves, then it lies. This rules out both 
 
 ## Gotchas
 
-- `DataFrame` deduplicates consecutive identical values — timestamps mark when a value *became* active (see AGENTS.md "Core Types & Time DSL").
-- `SetPoint::Target` is derived from mode; `SetPoint::Current` is the device readback. `is_reflected_in_state` compares Current against the commanded Target — the command is considered "done" when the TRV reports it.
+- See [core semantics](core.md) for deduplication and state timestamps; they describe duration of a stored value, not last receipt.
+- `SetPoint::Target` is derived from mode; `SetPoint::Current` is the device readback. `SetHeating::command_state` compares feedback against the request; see [commands and automation](commands-and-automation.md).
 - `FollowTargetHeatingDemand` never returns `Skip` — it produces a `SetHeating` or errors if required state is missing. `PauseHeatingForVentilation` has higher priority. Command execution uses received state to check reflection and to avoid redundant heat-mode writes.

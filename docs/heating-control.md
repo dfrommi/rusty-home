@@ -17,7 +17,7 @@ Six radiators (`app/src/core/domain/mod.rs: Radiator`): `LivingRoomBig`, `Living
 | **Sonoff TRV** (actuator) | Z2M `SonoffThermostat` | — |
 | **Surface temp sensor** (mounted on radiator) | Z2M climate sensor `*/temp_sensor_radiator_*` | `Radiator(Radiator)` |
 | TRV's own local temp (unreliable) | TRV `local_temperature` | `ThermostatOnDevice(Radiator)` |
-| Injected external temp (= room temp) | pushed by `Z2mSensorSyncRunner` | `ThermostatExternalInput(Radiator)` |
+| Injected external temp (= room temp) | pushed by `ThermostatSyncRunner` | `ThermostatExternalInput(Radiator)` |
 | Room temp | Tado (LR/Bed/RoR), Z2M (Kitchen), shower+dehumidifier avg (Bathroom) | `Room(Room)` |
 
 Two radiators share one zone: `LivingRoomBig` + `LivingRoomSmall` both map to `HeatingZone::LivingRoom`.
@@ -38,7 +38,7 @@ Two radiators share one zone: `LivingRoomBig` + `LivingRoomSmall` both map to `H
 | On-amplitude | `valve_opening_degree` | *how open* while on (= `TargetHeatingDemand`) |
 | Off-amplitude | `valve_closing_degree` | *how closed* while off (always 0 today) |
 
-- The TRV's decision input is the **injected external temp** (room temp, pushed by `Z2mSensorSyncRunner` with `temperature_sensor_select: external`). Its own `local_temperature` sensor is unreliable and unused. If a device silently falls back to `local_temperature`, `is_heating` (below) — and every downstream decision — is wrong with no error surfacing.
+- The TRV's decision input is the **injected external temp** (room temp, pushed by `ThermostatSyncRunner` with `temperature_sensor_select: remote_temperature`). Its own `local_temperature` sensor is unreliable and unused. If a device silently falls back to `local_temperature`, `is_heating` (below) — and every downstream decision — is wrong with no error surfacing.
 
 ### Enabling heating versus starting a heating cycle
 
@@ -56,7 +56,7 @@ The command service uses its existing snapshot only for command reflection; neit
 
 `FollowTargetHeatingDemand` always applies target demand and setpoints; it does not preserve old settings while idle. It sets `start_heating = !HeatingEnabled`, so a start request clears when feedback confirms heating is enabled. Later idle periods do not themselves request another start. A future caller can deliberately request a start while already enabled, but must stop issuing that request after completion; the flag is not an ongoing in-band heating policy. Comfort-entry triggering and its request lifecycle are not implemented yet.
 
-Implementation: `app/src/device_state/adapter/z2m/mod.rs`, `app/src/home_state/items/heating/heating_enabled.rs`, `app/src/command/domain/set_heating.rs`, and `app/src/command/adapter/z2m/mod.rs`.
+Implementation: `app/src/acl/thermostat/`, `app/src/device_state/adapter/thermostat.rs`, `app/src/home_state/items/heating/heating_enabled.rs`, `app/src/command/domain/set_heating.rs`, and `app/src/command/adapter/thermostat.rs`.
 
 ## Two-time-scale control
 
@@ -68,7 +68,7 @@ SetPoint range ─► occupied_heating_setpoint ┐
                                               │   too warm → CLOSE
 TargetHeatingDemand ─► valve_opening_degree ─┘   (open  = opening_degree,
                                                 close = 100−closing_degree)
-room temp ─► Z2mSensorSyncRunner ─► external_temperature_input
+room temp ─► ThermostatSyncRunner ─► external_temperature_input
 ```
 
 1. **Inner loop (TRV hysteresis)** — the crude on/off regulator that actually stops heating ("heat until too warm"). The app observes activity through the TRV's reported `running_state` and configured heating opening.
@@ -90,8 +90,8 @@ The **duty cycle is not controlled**: it emerges from room thermal mass, flow te
 | `HeatingDemandLimit` | `home_state/items/heating/heating_demand_limit.rs` | `Percent` | Current = configured heating opening readback |
 | `HeatingEnabled` | `home_state/items/heating/heating_enabled.rs` | `bool` | received heating-enabled feedback, independent of active heating |
 | rule | `automation/domain/action/heating/follow_target_heating_demand.rs` | `Command::SetHeating` | bundles target band + target demand; requests a start when heating is disabled |
-| executor | `command/adapter/z2m/mod.rs::set_heating` | MQTT | sends full settings, with heat mode only when `start_heating` is requested |
-| sync | `command/adapter/z2m/sync.rs::Z2mSensorSyncRunner` | MQTT | pushes room temp into TRV as external input |
+| executor | `acl/thermostat/service.rs::ThermostatService::set_target` | MQTT | sends full settings, with heat mode only when `start_heating` is requested |
+| sync | `acl/thermostat/sync.rs::ThermostatSyncRunner` | MQTT | pushes room-temp changes into TRV as external input |
 
 Shared helpers live in `home_state/items/heating/mod.rs`: `HeatingAdjustmentStrategy`, `ControlLimits`, `radiator_strategy`, `setpoint_strategy`, `setpoint_for_mode`.
 
@@ -225,7 +225,7 @@ Earlier implementations used `DateTime::from_static_iso(...).is_passed()` branch
 
 - **Name collisions** between `device_state` and `home_state` layers: `HeatingDemand`, `HeatingDemandLimit`, `SetPoint`, `Temperature` all exist in both with different semantics. Two distinct structs are both named `HeatingDemandStateProvider` (`heating_demand.rs` and `target_heating_demand.rs`).
 - **`HeatingAdjustmentStrategy`** has `min`/`max`/`min_heatup` marked `#[allow(dead_code)]` ("offloaded for now to the device").
-- **`Z2mSensorSyncRunner` lives in `command`** though it is not a command — it's a sensor sync (architecture-review P9).
+- External-temperature sync remains change-driven. A periodic refresh requirement is not implemented yet.
 
 ## Environment & plant constraints (not in code)
 
@@ -261,4 +261,5 @@ Every indicator works until a confound moves, then it lies. This rules out both 
 
 - See [core semantics](core.md) for deduplication and state timestamps; they describe duration of a stored value, not last receipt.
 - `SetPoint::Target` is derived from mode; `SetPoint::Current` is the device readback. `SetHeating::command_state` compares feedback against the request; see [commands and automation](commands-and-automation.md).
+- The thermostat ACL requires at least one successfully parsed report before it accepts a target command. Its cache starts empty after application restart.
 - `FollowTargetHeatingDemand` never returns `Skip` — it produces a `SetHeating` or errors if required state is missing. `PauseHeatingForVentilation` has higher priority. Command execution uses received state to check reflection and to avoid redundant heat-mode writes.

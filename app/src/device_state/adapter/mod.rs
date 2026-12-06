@@ -4,6 +4,7 @@ pub mod homeassistant;
 pub mod lgtv;
 pub mod tado;
 pub mod tasmota;
+pub mod thermostat;
 pub mod z2m;
 
 use crate::{

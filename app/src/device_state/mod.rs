@@ -27,6 +27,7 @@ use crate::{
             lgtv::LgtvIncomingDataSource,
             tado::TadoIncomingDataSource,
             tasmota::TasmotaIncomingDataSource,
+            thermostat::ThermostatIncomingDataSource,
             z2m::Z2mIncomingDataSource,
         },
         availability_service::DeviceAvailabilityService,
@@ -147,6 +148,7 @@ pub struct DeviceStateModule {
     event_bus: EventBus<DeviceStateEvent>,
     tasmota_ds: TasmotaIncomingDataSource,
     z2m_ds: Z2mIncomingDataSource,
+    thermostat_ds: ThermostatIncomingDataSource,
     ha_ds: HomeAssistantIncomingDataSource,
     lgtv_ds: LgtvIncomingDataSource,
     energy_meter_ds: EnergyMeterIncomingDataSource,
@@ -167,9 +169,12 @@ impl DeviceStateModule {
         tado_home_id: &str,
         availability_config: DeviceAvailabilityConfig,
         sqlite_database: SQLiteDatabase,
+        thermostat_reports: tokio::sync::mpsc::Receiver<crate::acl::thermostat::ThermostatReport>,
+        thermostat_device_ids: Vec<String>,
     ) -> anyhow::Result<Self> {
         let tasmota_ds = TasmotaIncomingDataSource::new(mqtt_client, tasmota_event_topic).await?;
         let z2m_ds = Z2mIncomingDataSource::new(mqtt_client, z2m_event_topic).await?;
+        let thermostat_ds = ThermostatIncomingDataSource::new(thermostat_reports, thermostat_device_ids);
         let ha_ds = HomeAssistantIncomingDataSource::new(mqtt_client, ha_event_topic, ha_url, ha_token).await?;
         let lgtv_ds = LgtvIncomingDataSource::new(mqtt_client, lgtv_base_topic).await?;
         let energy_meter_ds = EnergyMeterIncomingDataSource::new(energy_reading_rx);
@@ -193,6 +198,7 @@ impl DeviceStateModule {
             event_bus,
             tasmota_ds,
             z2m_ds,
+            thermostat_ds,
             ha_ds,
             lgtv_ds,
             energy_meter_ds,
@@ -215,6 +221,7 @@ impl DeviceStateModule {
         let mut items = HashSet::new();
         items.extend(self.tasmota_ds.availability_items());
         items.extend(self.z2m_ds.availability_items());
+        items.extend(self.thermostat_ds.availability_items());
         items.extend(self.ha_ds.availability_items());
         items.extend(self.lgtv_ds.availability_items());
         items.extend(self.energy_meter_ds.availability_items());
@@ -228,6 +235,7 @@ impl DeviceStateModule {
             let (source, updates) = tokio::select! {
                 updates = self.tasmota_ds.recv_multi() => ("Tasmota", updates),
                 updates = self.z2m_ds.recv_multi() => ("Z2M", updates),
+                updates = self.thermostat_ds.recv_multi() => ("Thermostat", updates),
                 updates = self.ha_ds.recv_multi() => ("HomeAssistant", updates),
                 updates = self.lgtv_ds.recv_multi() => ("LGTV", updates),
                 updates = self.energy_meter_ds.recv_multi() => ("EnergyMeter", updates),

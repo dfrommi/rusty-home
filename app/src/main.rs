@@ -10,6 +10,7 @@ use crate::frontends::remote::RemoteModule;
 use crate::home_state::HomeStateModule;
 use crate::settings::Settings;
 
+mod acl;
 mod automation;
 mod command;
 mod core;
@@ -37,6 +38,10 @@ pub async fn main() -> anyhow::Result<()> {
     let mut infrastructure = Infrastructure::init(&settings).expect("Error initializing infrastructure");
     let energy_meter_bus = EventBus::new(64);
 
+    let (thermostat_module, thermostat_reports, thermostat_device_ids) =
+        acl::thermostat::ThermostatModule::new(&mut infrastructure.mqtt_client, &settings.z2m.event_topic).await?;
+    let thermostat_client = thermostat_module.client();
+
     let device_state_module = device_state::DeviceStateModule::new(
         &mut infrastructure.mqtt_client,
         &settings.tasmota.event_topic,
@@ -50,6 +55,8 @@ pub async fn main() -> anyhow::Result<()> {
         &settings.tado.home_id,
         settings.device_availability.clone(),
         infrastructure.sqlite_database.clone(),
+        thermostat_reports,
+        thermostat_device_ids,
     )
     .await?;
     device_state_module.initialize_availability()?;
@@ -77,7 +84,7 @@ pub async fn main() -> anyhow::Result<()> {
         &settings.homeassistant.token,
         &settings.nuki.url,
         &settings.nuki.token,
-        home_state_module.subscribe(),
+        thermostat_client,
     );
 
     let automation_module =
@@ -111,6 +118,7 @@ pub async fn main() -> anyhow::Result<()> {
             .expect("HTTP server execution failed");
     };
 
+    let thermostat_home_state_events = home_state_module.subscribe();
     let initial_home_state = home_state_module.bootstrap().await?;
     bootstrap_monitoring.finish()?;
 
@@ -131,8 +139,8 @@ pub async fn main() -> anyhow::Result<()> {
         spawn_app_task("http-server", async move {
             http_server_exec.await;
         }),
-        spawn_app_task("command", async move {
-            command_module.run().await;
+        spawn_app_task("thermostat", async move {
+            thermostat_module.run(thermostat_home_state_events).await;
         }),
         spawn_app_task("homekit", async move {
             tracing::info!("Starting HomeKit runner");

@@ -4,7 +4,7 @@ Two input paths converge on home-state calculation, which drives automation and 
 
 ## Data flow
 
-1. **Device input:** MQTT and HTTP adapters feed [device state](device-state.md). Accepted changes are persisted before `Changed` events drive recalculation.
+1. **Device input:** MQTT and HTTP adapters feed [device state](device-state.md). Stateful protocol integrations may cross an [anti-corruption layer](acl.md) before translation to device state. Accepted changes are persisted before `Changed` events drive recalculation.
 2. **User input:** HomeKit and remote frontends feed [triggers](triggers.md), which persist requests and emit `TriggerAdded`.
 3. **Derivation:** [Home state](home-state.md) combines measurements, other derived values, and triggers into a snapshot. It recalculates on device changes, new triggers, and its regular timer.
 4. **Planning:** The automation runner evaluates priority-ordered resource plans against the snapshot, on `SnapshotUpdated` and its own 30-second timer.
@@ -17,6 +17,7 @@ Priority, command-state classification, deduplication, and default-command behav
 
 The composition root is `app/src/main.rs`. See [module structure](module-structure.md) for wiring conventions.
 
+- `app/src/acl/`: stateful boundaries over difficult external device interfaces.
 - `app/src/device_state/mod.rs` and `state_service.rs`: input wiring, persistence, and events.
 - `app/src/trigger/mod.rs` and `service.rs`: user request lifecycle.
 - `app/src/home_state/mod.rs` and `calc/`: derivation and snapshots.

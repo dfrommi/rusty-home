@@ -17,6 +17,7 @@ This is the complete map of project knowledge. Read the relevant pages before pl
 | Topic | Read when | What it documents |
 | --- | --- | --- |
 | [Architecture](architecture.md) | Tracing behavior across modules | Input, derivation, planning, execution, and feedback |
+| [Anti-corruption layers](acl.md) | Integrating stateful or non-transparent external devices | Device-specific protocol state, operation intent, and adapter boundaries |
 | [Module structure](module-structure.md) | Adding or restructuring application code | Wiring, services, clients, and code organization |
 | [Device state](device-state.md) | Integrating measurements or availability | Adapters, storage, events, and independent device mappings |
 | [Home state](home-state.md) | Adding or changing derived state | Providers, dependencies, missing data, and calculation conventions |
@@ -42,6 +43,6 @@ These explanations also serve as a human reference. Agents must read the project
 | Topic | Read when | What it documents |
 | --- | --- | --- |
 | [Calculation physics](calculations.md) | Changing `RiskOfMould`, `DewPoint`, `AbsoluteHumidity`, `Temperature::BedroomCorner`, or `dehumidify` | Moisture quantities, mould model, calibration, and known limitations |
-| [Heating control](heating-control.md) | Changing any heating state, heating rule, Z2M heating executor, or `Z2mSensorSyncRunner` | Physical setup, TRV behavior, current control chain, and rejected approaches |
+| [Heating control](heating-control.md) | Changing heating state, heating rules, or the thermostat ACL | Physical setup, TRV behavior, current control chain, and rejected approaches |
 | [Probabilistic state estimation](probabilistic-state-estimation.md) | Designing continuous estimates from sensor history | Sigmoids, decay, feature choice, and model fitting |
 | [LG WebOS](hardware/lg-webos.md) | Changing the TV integration | Recorded hardware details, interface limitations, and MQTT bridge |

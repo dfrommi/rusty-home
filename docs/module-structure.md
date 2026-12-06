@@ -9,6 +9,8 @@ Composition root: `main.rs`. Each domain module lives in `<module>/`:
 
 **Client**: thin `Clone`-able `Arc<Service>` wrapper for cross-module calls. Exposed from module, not the service.
 
+**ACL module**: use `app/src/acl/<device>/` for stateful anti-corruption boundaries over difficult external interfaces. The ACL can own protocol state and synchronization, but adapters in `device_state` and `command` remain responsible for domain translation. See [anti-corruption layers](acl.md).
+
 ## Module-specific patterns
 
 This is the common pattern, not a uniform interface. Read the module's composition and its topic page before extending it. Home state owns its calculation loop directly; device state has separate state and availability services; HomeKit uses a runner and a boxed accessory registry.

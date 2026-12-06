@@ -8,15 +8,14 @@ use std::sync::Arc;
 
 use adapter::CommandDispatcher;
 use adapter::CommandExecutionRepository;
-use infrastructure::{EventListener, Mqtt};
+use infrastructure::Mqtt;
 pub use service::CommandExecutionResult;
 use service::CommandService;
 
-use crate::{core::id::ExternalId, home_state::HomeStateEvent, trigger::UserTriggerId};
+use crate::{acl::thermostat::ThermostatClient, core::id::ExternalId, trigger::UserTriggerId};
 
 pub struct CommandModule {
     service: Arc<CommandService>,
-    z2m_sensor_sync_runner: adapter::z2m::Z2mSensorSyncRunner,
 }
 
 #[derive(Clone)]
@@ -35,7 +34,7 @@ impl CommandModule {
         ha_token: &str,
         nuki_url: &str,
         nuki_token: &str,
-        home_state_listener: EventListener<HomeStateEvent>,
+        thermostat: ThermostatClient,
     ) -> Self {
         let tasmota_executor = adapter::TasmotaCommandExecutor::new(mqtt_client.sender(tasmota_event_topic));
         let ha_executor = adapter::HomeAssistantCommandExecutor::new(ha_url, ha_token);
@@ -43,27 +42,24 @@ impl CommandModule {
         let lgtv_executor = adapter::LgTvCommandExecutor::new(mqtt_client.sender(lgtv_base_topic));
         let nuki_executor = adapter::NukiCommandExecutor::new(nuki_url, nuki_token);
 
-        let z2m_sensor_sync_runner =
-            adapter::z2m::Z2mSensorSyncRunner::new(mqtt_client.sender(z2m_event_topic), home_state_listener);
-
-        let dispatcher =
-            CommandDispatcher::new(tasmota_executor, z2m_executor, lgtv_executor, nuki_executor, ha_executor);
+        let thermostat_executor = adapter::ThermostatCommandExecutor::new(thermostat);
+        let dispatcher = CommandDispatcher::new(
+            tasmota_executor,
+            z2m_executor,
+            lgtv_executor,
+            nuki_executor,
+            ha_executor,
+            thermostat_executor,
+        );
         let service = Arc::new(CommandService::new(dispatcher, CommandExecutionRepository::default()));
 
-        Self {
-            service,
-            z2m_sensor_sync_runner,
-        }
+        Self { service }
     }
 
     pub fn client(&self) -> CommandClient {
         CommandClient {
             service: self.service.clone(),
         }
-    }
-
-    pub async fn run(self) {
-        self.z2m_sensor_sync_runner.run().await;
     }
 }
 

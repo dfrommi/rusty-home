@@ -1,9 +1,6 @@
-use crate::{
-    command::{
-        BuzzDoor, Command, ControlFan, EnergySavingDevice, Fan, Lock, NotificationLight, PowerToggle, PushNotify,
-        PushRecipient, SetEnergySaving, SetHeating, SetLightNotification, SetPower,
-    },
-    core::domain::Radiator,
+use crate::command::{
+    BuzzDoor, Command, ControlFan, EnergySavingDevice, Fan, Lock, NotificationLight, PowerToggle, PushNotify,
+    PushRecipient, SetEnergySaving, SetLightNotification, SetPower,
 };
 
 mod homeassistant;
@@ -11,6 +8,7 @@ mod lgtv;
 pub mod nuki;
 mod persistence;
 mod tasmota;
+mod thermostat;
 pub mod z2m;
 
 pub use homeassistant::HomeAssistantCommandExecutor;
@@ -18,6 +16,7 @@ pub use lgtv::LgTvCommandExecutor;
 pub use nuki::NukiCommandExecutor;
 pub use persistence::{CommandExecution, CommandExecutionRepository};
 pub use tasmota::TasmotaCommandExecutor;
+pub use thermostat::ThermostatCommandExecutor;
 pub use z2m::Z2mCommandExecutor;
 
 pub struct CommandDispatcher {
@@ -26,6 +25,7 @@ pub struct CommandDispatcher {
     lgtv: LgTvCommandExecutor,
     nuki: NukiCommandExecutor,
     homeassistant: HomeAssistantCommandExecutor,
+    thermostat: ThermostatCommandExecutor,
 }
 
 impl CommandDispatcher {
@@ -35,6 +35,7 @@ impl CommandDispatcher {
         lgtv: LgTvCommandExecutor,
         nuki: NukiCommandExecutor,
         homeassistant: HomeAssistantCommandExecutor,
+        thermostat: ThermostatCommandExecutor,
     ) -> Self {
         Self {
             tasmota,
@@ -42,6 +43,7 @@ impl CommandDispatcher {
             lgtv,
             nuki,
             homeassistant,
+            thermostat,
         }
     }
 
@@ -67,17 +69,7 @@ impl CommandDispatcher {
                 device: PowerToggle::LivingRoomTvAmbilight,
                 power_on,
             }) => self.lgtv.set_piccap_power(*power_on).await,
-            Command::SetHeating(SetHeating { device, target_state }) => {
-                let device_id = match device {
-                    Radiator::RoomOfRequirements => "room_of_requirements/radiator_thermostat_sonoff_v2",
-                    Radiator::Bathroom => "bathroom/radiator_thermostat_sonoff_v2",
-                    Radiator::LivingRoomBig => "living_room/radiator_thermostat_big_sonoff_v2",
-                    Radiator::LivingRoomSmall => "living_room/radiator_thermostat_small_sonoff_v2",
-                    Radiator::Bedroom => "bedroom/radiator_thermostat_sonoff_v2",
-                    Radiator::Kitchen => "kitchen/radiator_thermostat_sonoff_v2",
-                };
-                self.z2m.set_heating(device_id, target_state.clone()).await
-            }
+            Command::SetHeating(command) => self.thermostat.set_heating(command).await,
             Command::PushNotify(PushNotify::Dismiss(target)) => {
                 self.homeassistant.dismiss_push_notification(*target).await
             }

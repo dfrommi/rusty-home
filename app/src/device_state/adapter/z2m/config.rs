@@ -83,33 +83,6 @@ pub fn default_z2m_state_config() -> Vec<(&'static str, Z2mChannel)> {
             ),
         ),
         //
-        // THERMOSTATS
-        //
-        (
-            "living_room/radiator_thermostat_big_sonoff_v2",
-            Z2mChannel::SonoffThermostat(Radiator::LivingRoomBig),
-        ),
-        (
-            "living_room/radiator_thermostat_small_sonoff_v2",
-            Z2mChannel::SonoffThermostat(Radiator::LivingRoomSmall),
-        ),
-        (
-            "kitchen/radiator_thermostat_sonoff_v2",
-            Z2mChannel::SonoffThermostat(Radiator::Kitchen),
-        ),
-        (
-            "bedroom/radiator_thermostat_sonoff_v2",
-            Z2mChannel::SonoffThermostat(Radiator::Bedroom),
-        ),
-        (
-            "room_of_requirements/radiator_thermostat_sonoff_v2",
-            Z2mChannel::SonoffThermostat(Radiator::RoomOfRequirements),
-        ),
-        (
-            "bathroom/radiator_thermostat_sonoff_v2",
-            Z2mChannel::SonoffThermostat(Radiator::Bathroom),
-        ),
-        //
         // WINDOW CONTACTS
         //
         ("bedroom/window", Z2mChannel::ContactSensor(Opened::BedroomWindow)),

@@ -9,7 +9,7 @@ use crate::{
     core::{domain::Radiator, id::ExternalId, math::round_to_one_decimal, time::DateTime, unit::DegreeCelsius},
 };
 
-pub(super) struct Z2mThermostatAdapter {
+pub struct Z2mThermostatAdapter {
     receiver: MqttSubscription,
     pub sender: MqttSender,
 }
@@ -55,11 +55,7 @@ impl Z2mThermostatAdapter {
     }
 }
 
-pub(super) async fn send_target(
-    sender: &MqttSender,
-    radiator: Radiator,
-    target: &ThermostatTarget,
-) -> anyhow::Result<()> {
+pub async fn send_target(sender: &MqttSender, radiator: Radiator, target: &ThermostatTarget) -> anyhow::Result<()> {
     let device_id = device_id(radiator);
     sender
         .send_transient(format!("{device_id}/set"), heating_payload(device_id, target).to_string())
@@ -68,7 +64,7 @@ pub(super) async fn send_target(
     Ok(())
 }
 
-pub(super) async fn send_external_temperature(
+pub async fn send_external_temperature(
     sender: &MqttSender,
     radiator: Radiator,
     temperature: DegreeCelsius,

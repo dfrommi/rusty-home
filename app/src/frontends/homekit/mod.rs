@@ -14,10 +14,10 @@ use self::{
 use crate::{Infrastructure, home_state::HomeStateEvent, trigger::TriggerClient};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct HomekitTarget {
-    pub(crate) name: String,
-    pub(crate) service: HomekitService,
-    pub(crate) characteristic: HomekitCharacteristic,
+pub struct HomekitTarget {
+    pub name: String,
+    pub service: HomekitService,
+    pub characteristic: HomekitCharacteristic,
 }
 
 impl HomekitTarget {
@@ -29,14 +29,14 @@ impl HomekitTarget {
         }
     }
 
-    pub(crate) fn into_config(self) -> HomekitTargetConfig {
+    pub fn into_config(self) -> HomekitTargetConfig {
         HomekitTargetConfig {
             target: self,
             config: None,
         }
     }
 
-    pub(crate) fn with_config(self, config: Value) -> HomekitTargetConfig {
+    pub fn with_config(self, config: Value) -> HomekitTargetConfig {
         HomekitTargetConfig {
             target: self,
             config: Some(config),
@@ -45,15 +45,15 @@ impl HomekitTarget {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct HomekitTargetConfig {
-    pub(crate) target: HomekitTarget,
-    pub(crate) config: Option<Value>,
+pub struct HomekitTargetConfig {
+    pub target: HomekitTarget,
+    pub config: Option<Value>,
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct HomekitEvent {
-    pub(crate) target: HomekitTarget,
-    pub(crate) value: serde_json::Value,
+pub struct HomekitEvent {
+    pub target: HomekitTarget,
+    pub value: serde_json::Value,
 }
 
 #[derive(Clone, Deserialize, Debug)]

@@ -39,6 +39,7 @@ Daily time ranges support crossing midnight.
 ## Code Style
 
 - Use `pub` instead of `pub(crate)`
+- Use `pub(super)` only within re-exported types or modules where access should be limited to parent module and siblings. Use `pub` if not re-exported.
 
 ## Documentation
 

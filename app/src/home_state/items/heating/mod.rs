@@ -1,10 +1,10 @@
-pub(super) mod heating_demand;
-pub(super) mod heating_demand_limit;
-pub(super) mod heating_enabled;
-pub(super) mod set_point;
-pub(super) mod target_heating_adjustment;
-pub(super) mod target_heating_demand;
-pub(super) mod target_heating_mode;
+pub mod heating_demand;
+pub mod heating_demand_limit;
+pub mod heating_enabled;
+pub mod set_point;
+pub mod target_heating_adjustment;
+pub mod target_heating_demand;
+pub mod target_heating_mode;
 
 pub use heating_demand::HeatingDemand;
 pub use heating_demand_limit::HeatingDemandLimit;

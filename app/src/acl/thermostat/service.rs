@@ -11,7 +11,7 @@ use super::{
     adapter::{send_external_temperature, send_target},
 };
 
-pub(super) struct ThermostatService {
+pub struct ThermostatService {
     sender: MqttSender,
     states: RwLock<HashMap<Radiator, ThermostatReport>>,
     operation_locks: HashMap<Radiator, Mutex<()>>,

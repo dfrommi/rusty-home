@@ -38,7 +38,7 @@ impl DeviceStateService {
         }
     }
 
-    pub(super) fn handle_state_update(&self, dp: DataPoint<DeviceStateValue>) -> anyhow::Result<()> {
+    pub fn handle_state_update(&self, dp: DataPoint<DeviceStateValue>) -> anyhow::Result<()> {
         if DateTime::is_shifted() {
             tracing::warn!("Received device state update with shifted DateTime: {:?}, ignoring", dp);
             return Ok(());

@@ -1,4 +1,4 @@
-pub(super) fn join_topic(base_topic: impl AsRef<str>, topic: impl AsRef<str>) -> String {
+pub fn join_topic(base_topic: impl AsRef<str>, topic: impl AsRef<str>) -> String {
     let base_topic = base_topic.as_ref().trim_matches('/');
     let topic = topic.as_ref().trim_matches('/');
 
@@ -10,7 +10,7 @@ pub(super) fn join_topic(base_topic: impl AsRef<str>, topic: impl AsRef<str>) ->
     }
 }
 
-pub(super) fn strip_topic<'a>(base_topic: &str, full_topic: &'a str) -> Option<&'a str> {
+pub fn strip_topic<'a>(base_topic: &str, full_topic: &'a str) -> Option<&'a str> {
     let base = base_topic.trim_matches('/');
     let full = full_topic.trim_matches('/');
 

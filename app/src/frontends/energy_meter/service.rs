@@ -10,7 +10,7 @@ use super::{
     persistence_sqlite::{RawEnergyReading, SQLiteEnergyReadingRepository},
 };
 #[derive(Debug)]
-pub(super) struct InvalidEnergyReading(&'static str);
+pub struct InvalidEnergyReading(&'static str);
 
 impl fmt::Display for InvalidEnergyReading {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

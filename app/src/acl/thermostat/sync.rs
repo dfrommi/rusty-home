@@ -8,7 +8,7 @@ use crate::{
 
 use super::ThermostatClient;
 
-pub(super) struct ThermostatSyncRunner {
+pub struct ThermostatSyncRunner {
     client: ThermostatClient,
     home_state_events: EventListener<HomeStateEvent>,
 }

@@ -4,7 +4,7 @@ Device state records measurements received from external systems. State collecti
 
 ## Collection and persistence
 
-`DeviceStateModule` wires incoming adapters, `DeviceStateService`, and `DeviceAvailabilityService`. The client exposes cross-module access to state and availability.
+`DeviceStateModule` wires incoming adapters, `DeviceStateService`, and `DeviceAvailabilityService`. The client exposes cross-context access to state and availability.
 
 `DeviceStateService::handle_state_update` checks the latest stored value before saving. Equal values or changes within the item's minimum storage delta are duplicates; stale updates are ignored. An inserted value is saved to SQLite before cache invalidation and event emission.
 

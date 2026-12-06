@@ -9,13 +9,13 @@ Two input paths converge on home-state calculation, which drives automation and 
 3. **Derivation:** [Home state](home-state.md) combines measurements, other derived values, and triggers into a snapshot. It recalculates on device changes, new triggers, and its regular timer.
 4. **Planning:** The automation runner evaluates priority-ordered resource plans against the snapshot, on `SnapshotUpdated` and its own 30-second timer.
 5. **Execution:** `CommandService` classifies the requested effect and checks the latest successful execution. `CommandDispatcher` selects one backend capability and physical target.
-6. **Feedback:** External device reports return through device-state adapters. Notification lifecycle state is handled by the notification module.
+6. **Feedback:** External device reports return through device-state adapters. Automation creates notification commands, and the command context dispatches them through the selected backend.
 
 Priority, command-state classification, deduplication, and default-command behavior are defined in [commands and automation](commands-and-automation.md). Physical state mappings and command target mappings are independent.
 
 ## Composition and source map
 
-The composition root is `app/src/main.rs`. See [module structure](module-structure.md) for wiring conventions.
+The composition root is `app/src/main.rs`. See [context and Rust module structure](module-structure.md) for wiring conventions.
 
 - `app/src/acl/`: stateful boundaries over difficult external device interfaces.
 - `app/src/device_state/mod.rs` and `state_service.rs`: input wiring, persistence, and events.

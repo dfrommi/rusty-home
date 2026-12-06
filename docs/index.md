@@ -2,6 +2,8 @@
 
 This is the complete map of project knowledge. Read the relevant pages before planning a change. Skills guide workflows; these pages explain project facts, constraints, and rationale.
 
+Use the [glossary](../GLOSSARY.md) for canonical terminology: **context** means a bounded context; **Rust module** means a namespace in Rust's code hierarchy.
+
 ## Using and maintaining these documents
 
 - Start with the topic below, then follow its related-page and source links. Source paths in code spans are relative to the repository root; Markdown links are relative to the document.
@@ -16,9 +18,9 @@ This is the complete map of project knowledge. Read the relevant pages before pl
 
 | Topic | Read when | What it documents |
 | --- | --- | --- |
-| [Architecture](architecture.md) | Tracing behavior across modules | Input, derivation, planning, execution, and feedback |
+| [Architecture](architecture.md) | Tracing behavior across contexts | Input, derivation, planning, execution, and feedback |
 | [Anti-corruption layers](acl.md) | Integrating stateful or non-transparent external devices | Device-specific protocol state, operation intent, and adapter boundaries |
-| [Module structure](module-structure.md) | Adding or restructuring application code | Wiring, services, clients, and code organization |
+| [Contexts and Rust module structure](module-structure.md) | Adding or restructuring application code | Wiring, services, clients, and code organization |
 | [Device state](device-state.md) | Integrating measurements or availability | Adapters, storage, events, and independent device mappings |
 | [Home state](home-state.md) | Adding or changing derived state | Providers, dependencies, missing data, and calculation conventions |
 | [Commands and automation](commands-and-automation.md) | Adding control or changing rules | Command behavior, routing, reflection, execution guards, and priority |

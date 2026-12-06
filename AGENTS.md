@@ -41,6 +41,10 @@ Daily time ranges support crossing midnight.
 - Use `pub` instead of `pub(crate)`
 - Use `pub(super)` only within re-exported types or modules where access should be limited to parent module and siblings. Use `pub` if not re-exported.
 
-## Documentation
+## Resources
 
+**Documentation:**
 Read `<repo-root>/docs/index.md` at the start of every conversation before working on the project. It contains the documentation rules and knowledge map.
+
+**Glossary:**
+Use `<repo-root>/GLOSSARY.md` when a domain term is used you don't understand.

@@ -115,7 +115,7 @@ Datasource: `grafanacloud-logs`. Indexed labels (usable in `{...}` stream select
 | `service_name` | `rusty-home`, `zigbee2mqtt` | Primary filter |
 | `container_name` | `zigbee2mqtt` | Only set for Z2M (Docker driver). `rusty-home` has no container_name label. |
 | `level` | `info`, `debug`, `warn`, `error` | Parsed from log line by Z2M pipeline; set by OTLP for rusty-home |
-| `scope_name` | e.g. `z2m:mqtt`, `app::automation::planner` | Module/scope — parsed by Z2M pipeline; set by OTLP for rusty-home |
+| `scope_name` | e.g. `z2m:mqtt`, `app::automation::planner` | Rust module/scope — parsed by Z2M pipeline; set by OTLP for rusty-home |
 | `device_id` | e.g. `bathroom/dehumidifier` | **Z2M only** — parsed from topic by pipeline stages |
 | `topic` | e.g. `zigbee/bathroom/dehumidifier` | **Z2M only** — MQTT topic |
 | `source` | `stdout` | **Z2M only** |

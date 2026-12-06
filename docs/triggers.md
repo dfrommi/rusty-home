@@ -1,6 +1,6 @@
 # User Triggers
 
-Triggers persist user requests with a logical target, creation time, execution-start time, expiry, and optional correlation ID. The module follows the module + client + service pattern.
+Triggers persist user requests with a logical target, creation time, execution-start time, expiry, and optional correlation ID. The trigger context follows the context + client + service pattern.
 
 ## Activity versus execution start
 

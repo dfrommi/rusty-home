@@ -1,10 +1,10 @@
 # Home State
 
-Home state derives higher-level values from raw device state, other home states, and user triggers. `HomeStateModule` owns the calculation loop directly; it does not follow the service/client pattern.
+Home state derives higher-level values from raw device state, other home states, and user triggers. The `HomeStateModule` struct owns the calculation loop directly; it does not follow the service/client pattern.
 
 ## Calculation and events
 
-A device-state `Changed` event resets a 50 ms debounce timer. A new trigger causes immediate recalculation. After calculation the next regular update is scheduled for 30 seconds later. The module emits per-item `Updated` and `Changed` events and a `SnapshotUpdated` event for planning.
+A device-state `Changed` event resets a 50 ms debounce timer. A new trigger causes immediate recalculation. After calculation the next regular update is scheduled for 30 seconds later. The home-state context emits per-item `Updated` and `Changed` events and a `SnapshotUpdated` event for planning.
 
 Live calculation uses Rayon. Historical bootstrap shifts time in 30-second steps and stays sequential because the Tokio time override is not inherited by Rayon workers.
 

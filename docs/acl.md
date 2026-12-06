@@ -2,7 +2,7 @@
 
 `app/src/acl/` contains stateful boundaries for external devices whose protocol cannot be used as a transparent adapter. Use an ACL when an integration needs device-specific state, operation intent, synchronization, or protocol rules that must not leak into device state or command policy.
 
-An ACL is not an automation layer. Home state, rule evaluation, command reflection, and persistence remain in their existing modules.
+An ACL is not an automation layer. It does not replace home-state calculation, rule evaluation, command reflection, or persistence.
 
 ## Thermostat ACL
 

@@ -1,3 +1,5 @@
+#![warn(dead_code_pub_in_binary)]
+
 use std::future::Future;
 
 use futures::future::select_all;

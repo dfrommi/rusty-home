@@ -114,4 +114,4 @@ moisture, so thresholds on it break when temperatures shift.
   `app/src/home_state/items/risk_of_mould.rs`, and
   `app/src/automation/domain/action/dehumidify.rs`.
 
-Related: [home state](home-state.md), [heating control](heating-control.md).
+Related: [apartment context](apartment.md), [home state](home-state.md), [heating control](heating-control.md).

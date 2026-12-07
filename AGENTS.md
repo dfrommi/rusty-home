@@ -17,7 +17,7 @@ Smart-home collection and automation software.
 
 ## Development Lifecycle
 
-At the end of every task, run `cargo fmt` and `cargo clippy` and fix any new violations, then run `cargo test` and make sure all tests pass.
+At the end of every code-changing task, run `cargo fmt` and `cargo clippy` and fix any new violations, then run `cargo test` and make sure all tests pass.
 
 ## Time DSL and DateTime
 

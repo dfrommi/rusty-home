@@ -62,4 +62,4 @@ For current behavior, inspect the source rather than copying its algorithms here
 - `app/src/automation/domain/action/heating/` and `app/src/automation/domain/resource_plan.rs` — heating actions and their order.
 - `app/src/command/domain/set_heating.rs` and `app/src/command/adapter/thermostat.rs` — heating command behavior and dispatch.
 
-Related project guidance: [anti-corruption layers](acl.md), [home state](home-state.md), and [commands and automation](commands-and-automation.md).
+Related project guidance: [apartment context](apartment.md), [anti-corruption layers](acl.md), [home state](home-state.md), and [commands and automation](commands-and-automation.md).

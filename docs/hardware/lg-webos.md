@@ -1,28 +1,18 @@
 # LG WebOS
 
 Model: OLED65C8LLA
-Firmware Version: 5.50.70
+Firmware version: 5.50.70
 
-## HomeAssistant Limitations
+## MQTT integration
 
-Energy-saving mode can only be turned on/off via an alert-based hack with some precise auto-clicking buttons.
-Reading back the energy samvin mode is not possible in any way via the official interfaces.
+A tool now runs on the TV and emits state over MQTT. Rusty Home subscribes under its configured LG TV base topic to these relative topics:
 
-## Rooting the TV
+| State topic | Payload handling |
+| --- | --- |
+| `state/picture/energySaving` | Any payload other than `off` means energy saving is enabled. |
+| `state/power/systemOn` | Accepts `true` or `false`. |
+| `state/piccap/power` | Accepts `ON` or `OFF` for Ambilight power. |
 
-Root-access could be gained via [dejavuln-autoroot](https://github.com/throwaway96/dejavuln-autoroot) approach.
-Afterwards, telnet access is available:
+Rusty Home sends commands on `command/energySaving` (`auto` or `off`) and `command/piccap/power` (`ON` or `OFF`).
 
-```
-nc tv-ip 23
-```
-
-Getting the energy-saving value:
-
-```
-luna-send -n 1 luna://com.webos.settingsservice/getSystemSettings '{"category":"picture","keys":["energySaving"]}'
-```
-
-## MQTT Bridge
-
-<https://github.com/rorygallagher2024/lg-webos-mqtt/>
+The TV-side tool name and deployment configuration are not recorded in this repository. Rusty Home topic handling is in `app/src/device_state/adapter/lgtv/mod.rs` and `app/src/command/adapter/lgtv/mod.rs`.

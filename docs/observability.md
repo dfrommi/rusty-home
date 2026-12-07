@@ -59,14 +59,7 @@ Metrics are created by two adapters. Use `gcx metrics labels -d bf2qorruxhon4d -
 
 ### Device metrics (`device_*`)
 
-`DeviceMetricsAdapter` in `app/src/observability/adapter/device_metrics.rs` converts every `DeviceStateValue` variant into a metric named `device_{type_name}`.
-
-Labels: `item` (variant name, e.g. `living_room`), `room` (Wohnzimmer/Schlafzimmer/Küche/Bad/Room of Requirements, if applicable), optionally `friendly_name`.
-
-Special cases:
-
-- `device_heating_demand` also emits `device_heating_demand_scaled` (× scaling factor)
-- `device_total_radiator_consumption` also emits `_scaled` variant
+Device-state metrics use the `device_{type_name}` naming pattern. Common labels are `item` and, where applicable, `room`; some device metrics also have `friendly_name`. Exact variant mappings and special metrics are in `app/src/observability/adapter/device_metrics.rs`.
 
 ### Availability metrics
 
@@ -84,21 +77,11 @@ The old Infinity/API-backed state and offline panels and their Grafana API endpo
 
 ### Home-state metrics (no prefix)
 
-`HomeMetricsAdapter` in `app/src/observability/adapter/home_metrics.rs` converts `HomeStateValue` variants. Metric name is the type name directly (e.g. `temperature`, `occupancy`, `heating_demand`).
-
-Labels: same `item`/`room` pattern.
-
-Special cases:
-
-- **SetPoint range** — split into two metrics with `_min`/`_max` suffix
-- **HeatingDemandLimit** — a scalar exported with the historical `_max` suffix; no `_min` series
-- **TemperatureChange** — emits 4 metrics: `temperature_change_1m`, `_10m`, `_15m`, `_1h`
-- **TargetHeatingMode** — one-hot encoded with `enum_variant` label (`energy_saving`, `comfort`, `sleep`, `away`, `manual`)
-- **TargetHeatingAdjustment** — encoded as numeric: MustOff=-4, MustDecrease=-2, ShouldDecrease=-1, Hold=0, ShouldIncrease=+1, MustIncrease=+2
+Home-state metric names use the state type name. Common labels follow the device metric pattern. Exact suffixes, enum labels, and value encodings are in `app/src/observability/adapter/home_metrics.rs`.
 
 ### Buffering
 
-`app/src/observability/mod.rs` batches metrics: max 500 metrics or a 15-second flush interval. Timestamps are normalized to `now` when buffered rather than preserving the incoming state timestamp.
+`app/src/observability/mod.rs` batches up to 500 metrics. It checks for a 15-second elapsed flush after a selected event or poll wakes the loop; there is no dedicated 15-second timer, so buffered metrics can wait until the next event or poll. Device-state polls run every 30 seconds and availability polls every 60 seconds. Timestamps are normalized to `now` when buffered rather than preserving the incoming state timestamp.
 
 ### Infra metrics (`grafanacloud-prom`)
 

@@ -4,12 +4,9 @@ Procedural macro crate at `lib/macro/`.
 
 ## Derive macros
 
-| Macro | Input | Generated |
-|---|---|---|
-| `StateEnumDerive` | Enum named `*Value` with `(Id, Value)` variants | Corresponding `*Id` enum + `*Item` downcasting trait |
-| `Id` | Enum or struct | `ext_id() -> ExternalId` + `TryFrom<ExternalId>` |
-| `IdDelegation` | Enum wrapping multiple `Id` types | Delegates `ext_id()` to inner variants |
-| `EnumVariants` | Enum | `variants()` method returning all possible values (incl. nested combinations) |
+The crate provides `StateEnumDerive`, `Id`, `IdDelegation`, and `EnumVariants`. See `lib/macro/src/lib.rs` for the exported derives and `lib/macro/src/state_enum.rs`, `lib/macro/src/id_item.rs`, and `lib/macro/src/enum_variants.rs` for their generated behavior.
+
+`StateEnumDerive` expects two-element `(Id, Value)` tuple variants. See `lib/macro/src/state_enum.rs` for the exact constraints.
 
 ## StateEnumDerive naming convention
 

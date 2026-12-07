@@ -45,6 +45,6 @@ These explanations also serve as a human reference. Agents must read the project
 | Topic | Read when | What it documents |
 | --- | --- | --- |
 | [Calculation physics](calculations.md) | Changing `RiskOfMould`, `DewPoint`, `AbsoluteHumidity`, `Temperature::BedroomCorner`, or `dehumidify` | Moisture quantities, mould model, calibration, and known limitations |
-| [Heating control](heating-control.md) | Changing heating state, heating rules, or the thermostat ACL | Physical setup, TRV behavior, current control chain, and rejected approaches |
+| [Heating control](heating-control.md) | Changing heating state, heating rules, or the thermostat ACL | Physical setup, TRV behavior, observed control problems, and approaches tried |
 | [Probabilistic state estimation](probabilistic-state-estimation.md) | Designing continuous estimates from sensor history | Sigmoids, decay, feature choice, and model fitting |
-| [LG WebOS](hardware/lg-webos.md) | Changing the TV integration | Recorded hardware details, interface limitations, and MQTT bridge |
+| [LG WebOS](hardware/lg-webos.md) | Changing the TV integration | TV model, MQTT state topics, and command mapping |

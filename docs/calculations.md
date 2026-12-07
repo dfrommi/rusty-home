@@ -37,7 +37,7 @@ Same items, in g/m³.
 
 ## 2. The mould risk model
 
-### Thermal bridge (f_Rsi) — `Temperature::BedroomCorner` in `temperature.rs`
+### Thermal bridge (f_Rsi) — `Temperature::BedroomCorner` in `app/src/home_state/items/temperature.rs`
 
 There is no physical sensor in the mould-prone bedroom corner (one would be
 invalidated by the dehumidifier's air drift), so the surface temperature is derived:
@@ -51,7 +51,7 @@ T_surface = T_outside + f_Rsi · (T_room − T_outside)      (ISO 13788 / DIN 41
 - Calibration TODO: one-off IR thermometer reading on a cold day via
   `f_Rsi = (T_surface − T_outside) / (T_room − T_outside)`.
 
-### 3-Kelvin rule / DIN 4108-2 — `RiskOfMould` in `risk_of_mould.rs`
+### 3-Kelvin rule / DIN 4108-2 — `RiskOfMould` in `app/src/home_state/items/risk_of_mould.rs`
 
 ```
 margin = T_surface_corner − DewPoint_room
@@ -68,7 +68,7 @@ See [core semantics](core.md) and `app/src/core/math.rs`.
 ### Per-room wiring (as currently implemented)
 
 **Bathroom** — two gates:
-1. Bathroom humidity < 70 % → no risk (shower-sensor gate).
+1. Bathroom relative humidity < 70 % → no risk. `RelativeHumidity::Room(Bathroom)` averages the shower and dehumidifier sensors when both are available; otherwise it uses the available sensor (`app/src/home_state/items/relative_humidity.rs`).
 2. Instantaneous shower dew point more than **3.0 K** above a reference:
    weighted-aged mean (τ = 2 h, 3 h window) of the living room + room-of-requirements
    dew points. Pattern: *"is this room anomalously moist vs the rest of the house?"*
@@ -83,11 +83,13 @@ TODO to adapt the window seasonally (longer in summer, shorter in winter).
 
 ## 3. Known issues / calibration TODOs
 
-- **Fixed dewpoint threshold in the bedroom dehumidify rule is temperature-dependent.**
-  `dehumidify.rs` still uses an absolute 10.0/10.5 °C hysteresis, optimized for ~19 °C
-  room temperature — it fires constantly in warmer weather where mould risk is low.
-  Code TODO: derive the threshold from room temperature. Relative gates were already
-  added: the mould-risk gate and a "dew point within 4 K of outside → skip" gate.
+- **Fixed dew-point threshold in the bedroom dehumidify rule is temperature-dependent.**
+  `app/src/automation/domain/action/dehumidify.rs` still uses an absolute 10.0/10.5 °C
+  hysteresis, tuned for about 19 °C room temperature. User observation: in warmer weather,
+  the rule can fire frequently even when the real-world mould risk is low. The weather
+  conditions for this observation are not present currently, so it is not reproducible now.
+  Code TODO: derive the threshold from room temperature. The rule also has a calculated
+  mould-risk gate and a "dew point within 4 K of outside → skip" gate.
 - **The indoor/outdoor threshold needs calibration.** The dehumidify rule uses a
   4 K dew-point difference. Heating alone is not a reason to replace this with
   absolute humidity (§1). Choosing a different quantity or threshold requires
@@ -106,6 +108,10 @@ moisture, so thresholds on it break when temperatures shift.
 
 - [Vaisala: The many faces of water vapor](https://www.vaisala.com/en/application-note/many-faces-of-water-vapor-relative-humidity-dewpoint-mixing-ratio) — vapor pressure, heating during ventilation, dew point, absolute humidity, and mixing ratio.
 - [National Weather Service: Dew Point vs Humidity](https://www.weather.gov/arx/why_dewpoint_vs_humidity) — dew point at constant pressure and the distinction from relative humidity.
-- Current project formulas and thresholds: `app/src/home_state/items/absolute_humidity.rs`, `dewpoint.rs`, `risk_of_mould.rs`, and `app/src/automation/domain/action/dehumidify.rs`.
+- Current project formulas and thresholds:
+  `app/src/home_state/items/absolute_humidity.rs`, `app/src/home_state/items/dewpoint.rs`,
+  `app/src/home_state/items/temperature.rs`, `app/src/home_state/items/relative_humidity.rs`,
+  `app/src/home_state/items/risk_of_mould.rs`, and
+  `app/src/automation/domain/action/dehumidify.rs`.
 
 Related: [home state](home-state.md), [heating control](heating-control.md).

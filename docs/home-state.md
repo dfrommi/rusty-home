@@ -14,16 +14,7 @@ Source: `app/src/home_state/mod.rs`, `app/src/home_state/calc/mod.rs`.
 
 Each item has an identifier and a `DerivedStateProvider<ID, T>` implementation. `HomeStateValue` and the exhaustive provider dispatch live in `app/src/home_state/items/mod.rs`; generated ID and downcasting types follow [macro conventions](macros.md).
 
-`StateCalculationContext` offers:
-
-- `get`: current derived state, calculated lazily.
-- `all_since`: derived history including current calculation.
-- `device_state` and `device_states`: current and historical raw state.
-- `active_trigger`: the latest trigger only if active.
-- `latest_trigger`: the latest trigger, including inactive history.
-- `trace`: calculation metrics, suppressed during shifted time.
-
-Read `app/src/home_state/calc/context.rs` for current signatures.
+`StateCalculationContext` lazily reads derived state and history, raw device state, triggers, and calculation traces. `active_trigger` filters for an active request; `latest_trigger` can include inactive history. Trace metrics are suppressed during shifted-time calculations. See `app/src/home_state/calc/context.rs` for the current API and [triggers](triggers.md) for lifecycle semantics.
 
 **Keep the dependency graph acyclic.** Requests can recursively calculate other items. Moka single-flight coalesces requests for the same ID; a cycle can block a waiter. Runtime cycle detection is not enabled.
 

@@ -125,7 +125,7 @@ impl Accessory for Thermostat {
         events
     }
 
-    fn process_trigger(&mut self, trigger: &HomekitEvent) -> Option<HomekitCommand> {
+    fn process_triggers(&mut self, trigger: &HomekitEvent) -> Vec<HomekitCommand> {
         if trigger.target == self.target(HomekitCharacteristic::TargetTemperature) {
             let target_temp = trigger
                 .value
@@ -135,7 +135,9 @@ impl Accessory for Thermostat {
             if let Some(target_temp) = target_temp {
                 //rounded to 0.5 degree celsius steps
                 let temperature = DegreeCelsius((target_temp * 2.0).round() / 2.0);
-                return Some(HomekitCommand::debounced(self.zone_trigger(HeatingRequest::Heat(temperature))));
+                return vec![HomekitCommand::debounced(
+                    self.zone_trigger(HeatingRequest::Heat(temperature)),
+                )];
             }
 
             tracing::warn!(
@@ -144,7 +146,7 @@ impl Accessory for Thermostat {
                 trigger.value
             );
 
-            return None;
+            return Vec::new();
         }
 
         if trigger.target == self.target(HomekitCharacteristic::TargetHeatingCoolingState) {
@@ -158,19 +160,24 @@ impl Accessory for Thermostat {
                     0 => {
                         let trigger = self.zone_trigger(HeatingRequest::Off);
                         let target = trigger.target();
-                        Some(HomekitCommand::immediate_canceling(trigger, target))
+                        vec![HomekitCommand::immediate_canceling(trigger, target)]
                     }
-                    1 => self.status.set_point.map(|temperature| {
-                        HomekitCommand::immediate(self.zone_trigger(HeatingRequest::Heat(temperature)))
-                    }),
-                    3 => Some(HomekitCommand::immediate(self.zone_trigger(HeatingRequest::Auto))),
+                    1 => self
+                        .status
+                        .set_point
+                        .map(|temperature| {
+                            HomekitCommand::immediate(self.zone_trigger(HeatingRequest::Heat(temperature)))
+                        })
+                        .into_iter()
+                        .collect(),
+                    3 => vec![HomekitCommand::immediate(self.zone_trigger(HeatingRequest::Auto))],
                     unsupported => {
                         tracing::warn!(
                             "Thermostat {} received unsupported TargetHeatingCoolingState value: {}",
                             self.name,
                             unsupported
                         );
-                        None
+                        Vec::new()
                     }
                 };
             }
@@ -182,7 +189,7 @@ impl Accessory for Thermostat {
             );
         }
 
-        None
+        Vec::new()
     }
 }
 

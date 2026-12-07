@@ -53,26 +53,26 @@ impl Accessory for DoorLock {
         self.export_pending_reset()
     }
 
-    fn process_trigger(&mut self, trigger: &HomekitEvent) -> Option<HomekitCommand> {
+    fn process_triggers(&mut self, trigger: &HomekitEvent) -> Vec<HomekitCommand> {
         if trigger.target == self.target(HomekitCharacteristic::TargetDoorState) {
             let value = trigger
                 .value
                 .as_i64()
                 .or_else(|| trigger.value.as_str().and_then(|s| s.parse().ok()));
 
-            return match value {
+            match value {
                 Some(0) => {
                     // 0 = open: activate buzzer
                     self.pending_reset = true;
-                    Some(HomekitCommand::immediate(UserTrigger::OpenDoor {
+                    vec![HomekitCommand::immediate(UserTrigger::OpenDoor {
                         door: self.door.clone(),
-                    }))
+                    })]
                 }
                 Some(1) => {
                     // Can't close mechanically, but push state back to closed
                     // so HomeKit doesn't stay stuck in "closing"
                     self.pending_reset = true;
-                    None
+                    Vec::new()
                 }
                 _ => {
                     tracing::warn!(
@@ -80,12 +80,12 @@ impl Accessory for DoorLock {
                         self.name,
                         trigger.value
                     );
-                    None
+                    Vec::new()
                 }
-            };
+            }
+        } else {
+            Vec::new()
         }
-
-        None
     }
 }
 
@@ -114,10 +114,10 @@ mod tests {
             value: serde_json::json!(0),
         };
 
-        let command = door
-            .process_trigger(&request)
-            .expect("open request triggers the buzzer");
-        assert!(matches!(command.trigger, UserTrigger::OpenDoor { .. }));
+        let commands = door.process_triggers(&request);
+
+        assert_eq!(commands.len(), 1);
+        assert!(matches!(&commands[0].trigger, UserTrigger::OpenDoor { .. }));
 
         let reset_events = door.export_pending_events();
 

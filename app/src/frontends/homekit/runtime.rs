@@ -129,7 +129,7 @@ impl HomekitRunner {
 
         tracing::debug!("Processing Homekit MQTT event: {:?}", state);
 
-        if let Some(command) = self.registry.process_trigger(&state) {
+        for command in self.registry.process_triggers(&state) {
             self.handle_command(command);
         }
 

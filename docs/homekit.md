@@ -21,12 +21,15 @@ External references: [homebridge-mqtt](https://github.com/cflurin/homebridge-mqt
 
 ## Accessory behavior
 
-An accessory implements `get_all_targets` and can override `export_state`, `export_pending_events`, and `process_trigger`. The latter returns `Option<HomekitCommand>`, not a raw `UserTrigger`.
+An accessory implements `get_all_targets` and can override `export_state`, `export_pending_events`, and `process_triggers`. The latter returns `Vec<HomekitCommand>`, not raw `UserTrigger` values. It can return no command, one command, or multiple ordinary commands for a HomeKit write.
 
 - Read-only sensors export matching home-state values.
 - Writable controls convert characteristic writes into user triggers.
 - Momentary controls can emit pending reset events without waiting for a home-state change.
 - Multi-characteristic accessories can keep internal status to coordinate state exports.
+- The runner processes each command returned by `process_triggers` with the same per-command policy used for single commands.
+
+The `Heizung aus` and `Heizung Auto` momentary switches each send the selected heating request to the living room, bedroom, `RoomOfRequirements`, kitchen, and bathroom zones. Each zone request is independent, so a partial update is possible. The switches reset to Off after a tap; they are action controls, not aggregate status. The five thermostat accessories continue to export each zone's mode. A heating Off override is ignored after about one hour by `TargetHeatingModeStateProvider` in `app/src/home_state/items/heating/target_heating_mode.rs`.
 
 Register instances in `config()` in `accessory/mod.rs`. There is no accessory enum or exhaustive per-accessory dispatch to extend. Follow a current accessory with the matching direction rather than copying a generic template.
 

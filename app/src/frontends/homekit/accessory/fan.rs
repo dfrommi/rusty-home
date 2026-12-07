@@ -94,7 +94,7 @@ impl Accessory for Fan {
         }
     }
 
-    fn process_trigger(&mut self, trigger: &HomekitEvent) -> Option<HomekitCommand> {
+    fn process_triggers(&mut self, trigger: &HomekitEvent) -> Vec<HomekitCommand> {
         if trigger.target == self.target(HomekitCharacteristic::Active) {
             if let Some(is_on) = value_to_bool(&trigger.value) {
                 let new_airflow = if is_on {
@@ -108,11 +108,14 @@ impl Accessory for Fan {
                     FanAirflow::Off
                 };
 
-                return self.command_with_state(new_airflow, CommandPolicy::ImmediateCanceling, true);
+                return self
+                    .command_with_state(new_airflow, CommandPolicy::ImmediateCanceling, true)
+                    .into_iter()
+                    .collect();
             }
 
             tracing::warn!("Fan {} received invalid Active payload: {}", self.name, trigger.value);
-            return None;
+            return Vec::new();
         }
 
         if trigger.target == self.target(HomekitCharacteristic::RotationSpeed) {
@@ -125,14 +128,17 @@ impl Accessory for Fan {
                     FanAirflow::Forward(percent_to_speed(percent))
                 };
 
-                return self.command_with_state(new_airflow, CommandPolicy::Debounced, false);
+                return self
+                    .command_with_state(new_airflow, CommandPolicy::Debounced, false)
+                    .into_iter()
+                    .collect();
             }
 
             tracing::warn!("Fan {} received invalid RotationSpeed payload: {}", self.name, trigger.value);
-            return None;
+            return Vec::new();
         }
 
-        None
+        Vec::new()
     }
 }
 

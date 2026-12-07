@@ -39,7 +39,7 @@ impl Accessory for PowerSwitch {
         }
     }
 
-    fn process_trigger(&mut self, trigger: &HomekitEvent) -> Option<HomekitCommand> {
+    fn process_triggers(&mut self, trigger: &HomekitEvent) -> Vec<HomekitCommand> {
         if trigger.target
             == HomekitTarget::new(self.name.to_string(), HomekitService::Switch, HomekitCharacteristic::On)
             && let Some(is_on) = trigger.value.as_bool()
@@ -50,20 +50,20 @@ impl Accessory for PowerSwitch {
                 PowerToggle::InfraredHeater => OnOffDevice::InfraredHeater,
                 PowerToggle::LivingRoomTvAmbilight => OnOffDevice::LivingRoomTvAmbilight,
             };
-            return Some(HomekitCommand::immediate(UserTrigger::DevicePower {
+            return vec![HomekitCommand::immediate(UserTrigger::DevicePower {
                 device: on_off_device,
                 on: is_on,
-            }));
+            })];
         }
 
-        None
+        Vec::new()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frontends::homekit::HomekitTarget;
+    use crate::frontends::homekit::{HomekitTarget, accessory::HomekitRegistry};
 
     fn switch() -> PowerSwitch {
         PowerSwitch::new("Ambilight Wohnzimmer", PowerToggle::LivingRoomTvAmbilight)
@@ -77,7 +77,7 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].value, serde_json::json!(true));
 
-        let command = switch.process_trigger(&HomekitEvent {
+        let commands = switch.process_triggers(&HomekitEvent {
             target: HomekitTarget::new(
                 "Luftreiniger Schlafzimmer".to_string(),
                 HomekitService::Switch,
@@ -86,12 +86,13 @@ mod tests {
             value: serde_json::json!(false),
         });
 
+        assert_eq!(commands.len(), 1);
         assert!(matches!(
-            command.map(|command| command.trigger),
-            Some(UserTrigger::DevicePower {
+            &commands[0].trigger,
+            UserTrigger::DevicePower {
                 device: OnOffDevice::BedroomAirPurifier,
                 on: false,
-            })
+            }
         ));
     }
 
@@ -114,21 +115,21 @@ mod tests {
 
     #[test]
     fn maps_homekit_switch_off_to_ambilight_power_trigger() {
-        let mut switch = switch();
+        let switch = switch();
+        let mut registry = HomekitRegistry::new(vec![Box::new(switch)]);
         let target = HomekitTarget::new(
             "Ambilight Wohnzimmer".to_string(),
             HomekitService::Switch,
             HomekitCharacteristic::On,
         );
-        let command = switch
-            .process_trigger(&HomekitEvent {
-                target,
-                value: serde_json::json!(false),
-            })
-            .expect("HomeKit switch command");
+        let commands = registry.process_triggers(&HomekitEvent {
+            target,
+            value: serde_json::json!(false),
+        });
 
+        assert_eq!(commands.len(), 1);
         assert!(matches!(
-            command.trigger,
+            &commands[0].trigger,
             UserTrigger::DevicePower {
                 device: OnOffDevice::LivingRoomTvAmbilight,
                 on: false,

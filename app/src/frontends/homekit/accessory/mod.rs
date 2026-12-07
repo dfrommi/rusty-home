@@ -1,6 +1,6 @@
 use crate::core::domain::RoomWithWindow;
 use crate::home_state::{EnergySaving, FanActivity, HomeStateValue, Opened, RelativeHumidity, Temperature};
-use crate::trigger::{Door, UserTrigger, UserTriggerTarget};
+use crate::trigger::{Door, HeatingRequest, UserTrigger, UserTriggerTarget};
 use crate::{
     command::PowerToggle,
     core::domain::{HeatingZone, Room},
@@ -8,7 +8,8 @@ use crate::{
         HomekitEvent, HomekitTargetConfig,
         accessory::{
             climate_sensor::ClimateSensor, door_lock::DoorLock, energy_saving_switch::EnergySavingSwitch, fan::Fan,
-            power_switch::PowerSwitch, thermostat::Thermostat, window_sensor::WindowSensor,
+            heating_action_switch::HeatingActionSwitch, power_switch::PowerSwitch, thermostat::Thermostat,
+            window_sensor::WindowSensor,
         },
     },
 };
@@ -17,6 +18,7 @@ mod climate_sensor;
 mod door_lock;
 mod energy_saving_switch;
 mod fan;
+mod heating_action_switch;
 mod power_switch;
 mod thermostat;
 mod window_sensor;
@@ -73,8 +75,8 @@ trait Accessory: Send {
         Vec::new()
     }
 
-    fn process_trigger(&mut self, _trigger: &HomekitEvent) -> Option<HomekitCommand> {
-        None
+    fn process_triggers(&mut self, _trigger: &HomekitEvent) -> Vec<HomekitCommand> {
+        Vec::new()
     }
 }
 
@@ -108,10 +110,14 @@ impl HomekitRegistry {
             .collect()
     }
 
-    pub fn process_trigger(&mut self, trigger: &HomekitEvent) -> Option<HomekitCommand> {
+    pub fn process_triggers(&mut self, trigger: &HomekitEvent) -> Vec<HomekitCommand> {
         self.accessories
             .iter_mut()
-            .find_map(|accessory| accessory.process_trigger(trigger))
+            .find_map(|accessory| {
+                let commands = accessory.process_triggers(trigger);
+                (!commands.is_empty()).then_some(commands)
+            })
+            .unwrap_or_default()
     }
 }
 
@@ -166,6 +172,8 @@ fn config() -> Vec<Box<dyn Accessory>> {
         Box::new(Thermostat::new("Thermostat Arbeitszimmer", HeatingZone::RoomOfRequirements)),
         Box::new(Thermostat::new("Thermostat Küche", HeatingZone::Kitchen)),
         Box::new(Thermostat::new("Thermostat Bad", HeatingZone::Bathroom)),
+        Box::new(HeatingActionSwitch::new("Heizung aus", HeatingRequest::Off)),
+        Box::new(HeatingActionSwitch::new("Heizung Auto", HeatingRequest::Auto)),
         Box::new(DoorLock::new("Haustür", Door::Building)),
         Box::new(PowerSwitch::new("Luftreiniger Schlafzimmer", PowerToggle::BedroomAirPurifier)),
         Box::new(PowerSwitch::new("Luftentfeuchter", PowerToggle::Dehumidifier)),

@@ -31,20 +31,20 @@ impl Accessory for EnergySavingSwitch {
         }
     }
 
-    fn process_trigger(&mut self, trigger: &HomekitEvent) -> Option<HomekitCommand> {
+    fn process_triggers(&mut self, trigger: &HomekitEvent) -> Vec<HomekitCommand> {
         if trigger.target == self.homekit_target() {
             if let Some(is_on) = trigger.value.as_bool() {
                 let energy_saving = !is_on;
-                return Some(HomekitCommand::immediate(UserTrigger::DevicePower {
+                return vec![HomekitCommand::immediate(UserTrigger::DevicePower {
                     device: OnOffDevice::LivingRoomTvEnergySaving,
                     on: energy_saving,
-                }));
+                })];
             }
 
             tracing::warn!("EnergySavingSwitch {} received invalid payload: {}", self.name, trigger.value);
         }
 
-        None
+        Vec::new()
     }
 }
 

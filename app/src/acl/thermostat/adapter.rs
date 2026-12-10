@@ -124,38 +124,93 @@ struct Z2mThermostatPayload {
     last_seen: DateTime,
 }
 
-fn heating_payload(device_id: &str, state: &ThermostatTarget) -> serde_json::Value {
-    if device_id.ends_with("v2") {
-        heating_payload_v2(state)
-    } else {
-        heating_payload_v1(state)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ThermostatMode {
+    Off,
+    Heat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThermostatSettings {
+    pub mode: ThermostatMode,
+    pub occupied_heating_setpoint: f64,
+    pub temperature_accuracy: f64,
+    pub valve_position: f64,
+}
+
+impl ThermostatSettings {
+    pub fn from_target(target: &ThermostatTarget) -> Self {
+        match target {
+            ThermostatTarget::Off => Self {
+                mode: ThermostatMode::Off,
+                occupied_heating_setpoint: 7.0,
+                temperature_accuracy: -1.0,
+                valve_position: 0.0,
+            },
+            ThermostatTarget::Heat {
+                target_temperature,
+                demand,
+                ..
+            } => {
+                let temperature_accuracy =
+                    round_to_one_decimal((target_temperature.to().0 - target_temperature.from().0).clamp(0.2, 1.0));
+                Self {
+                    mode: ThermostatMode::Heat,
+                    occupied_heating_setpoint: target_temperature.to().0,
+                    temperature_accuracy: -temperature_accuracy,
+                    valve_position: demand.0.round(),
+                }
+            }
+        }
+    }
+
+    pub fn from_report(report: &ThermostatReport) -> Option<Self> {
+        let mode = match report.system_mode.as_deref()? {
+            "off" => ThermostatMode::Off,
+            "heat" => ThermostatMode::Heat,
+            _ => return None,
+        };
+        let valve_position = if report.device_id.ends_with("v2") {
+            report.heating_valve_position?
+        } else {
+            report.valve_opening_degree?
+        };
+
+        Some(Self {
+            mode,
+            occupied_heating_setpoint: report.occupied_heating_setpoint,
+            temperature_accuracy: report.temperature_accuracy,
+            valve_position,
+        })
     }
 }
 
-fn heating_payload_v1(state: &ThermostatTarget) -> serde_json::Value {
-    match state {
-        ThermostatTarget::Off => json!({
+pub fn heating_payload(device_id: &str, target: &ThermostatTarget) -> serde_json::Value {
+    if device_id.ends_with("v2") {
+        heating_payload_v2(target)
+    } else {
+        heating_payload_v1(target)
+    }
+}
+
+fn heating_payload_v1(target: &ThermostatTarget) -> serde_json::Value {
+    let settings = ThermostatSettings::from_target(target);
+    match settings.mode {
+        ThermostatMode::Off => json!({
             "system_mode": "off",
             "occupied_heating_setpoint": 7,
             "valve_opening_degree": 0,
             "valve_closing_degree": 100,
             "temperature_accuracy": -1,
         }),
-        ThermostatTarget::Heat {
-            target_temperature,
-            demand,
-            start_heating,
-        } => {
-            let temperature_accuracy =
-                round_to_one_decimal((target_temperature.to().0 - target_temperature.from().0).clamp(0.2, 1.0));
-
+        ThermostatMode::Heat => {
             let mut payload = json!({
-                "occupied_heating_setpoint": json_no_fraction_if_zero(target_temperature.to().0),
-                "valve_opening_degree": demand.0.round() as i64,
+                "occupied_heating_setpoint": json_no_fraction_if_zero(settings.occupied_heating_setpoint),
+                "valve_opening_degree": settings.valve_position as i64,
                 "valve_closing_degree": 100,
-                "temperature_accuracy": json_no_fraction_if_zero(-temperature_accuracy),
+                "temperature_accuracy": json_no_fraction_if_zero(settings.temperature_accuracy),
             });
-            if *start_heating {
+            if target_requests_start(target) {
                 payload["system_mode"] = json!("heat");
             }
             payload
@@ -163,35 +218,38 @@ fn heating_payload_v1(state: &ThermostatTarget) -> serde_json::Value {
     }
 }
 
-fn heating_payload_v2(state: &ThermostatTarget) -> serde_json::Value {
-    match state {
-        ThermostatTarget::Off => json!({
+fn heating_payload_v2(target: &ThermostatTarget) -> serde_json::Value {
+    let settings = ThermostatSettings::from_target(target);
+    match settings.mode {
+        ThermostatMode::Off => json!({
             "system_mode": "off",
             "occupied_heating_setpoint": 7,
             "idle_valve_position": 0,
             "heating_valve_position": 0,
             "temperature_accuracy": -1,
         }),
-        ThermostatTarget::Heat {
-            target_temperature,
-            demand,
-            start_heating,
-        } => {
-            let temperature_accuracy =
-                round_to_one_decimal((target_temperature.to().0 - target_temperature.from().0).clamp(0.2, 1.0));
-
+        ThermostatMode::Heat => {
             let mut payload = json!({
-                "occupied_heating_setpoint": json_no_fraction_if_zero(target_temperature.to().0),
+                "occupied_heating_setpoint": json_no_fraction_if_zero(settings.occupied_heating_setpoint),
                 "idle_valve_position": 0,
-                "heating_valve_position": demand.0.round() as i64,
-                "temperature_accuracy": json_no_fraction_if_zero(-temperature_accuracy),
+                "heating_valve_position": settings.valve_position as i64,
+                "temperature_accuracy": json_no_fraction_if_zero(settings.temperature_accuracy),
             });
-            if *start_heating {
+            if target_requests_start(target) {
                 payload["system_mode"] = json!("heat");
             }
             payload
         }
     }
+}
+fn target_requests_start(target: &ThermostatTarget) -> bool {
+    matches!(
+        target,
+        ThermostatTarget::Heat {
+            start_heating: true,
+            ..
+        }
+    )
 }
 
 fn json_no_fraction_if_zero(value: f64) -> serde_json::Value {

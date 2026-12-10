@@ -1,8 +1,10 @@
-use crate::command::{
-    BuzzDoor, Command, ControlFan, EnergySavingDevice, Fan, Lock, NotificationLight, PowerToggle, PushNotify,
-    PushRecipient, SetEnergySaving, SetLightNotification, SetPower,
+use crate::{
+    command::{
+        BuzzDoor, Command, CommandState, ControlFan, EnergySavingDevice, Fan, Lock, NotificationLight, PowerToggle,
+        PushNotify, PushRecipient, SetEnergySaving, SetLightNotification, SetPower,
+    },
+    home_state::StateSnapshot,
 };
-
 mod homeassistant;
 mod lgtv;
 pub mod nuki;
@@ -47,6 +49,16 @@ impl CommandDispatcher {
         }
     }
 
+    pub async fn command_state(&self, command: &Command, snapshot: &StateSnapshot) -> anyhow::Result<CommandState> {
+        match command {
+            Command::SetHeating(command) => Ok(if self.thermostat.is_reflected(command).await? {
+                CommandState::Reflected
+            } else {
+                CommandState::NotReflected
+            }),
+            _ => command.command_state(snapshot),
+        }
+    }
     pub async fn dispatch(&self, command: &Command) -> anyhow::Result<()> {
         match command {
             Command::SetPower(SetPower {

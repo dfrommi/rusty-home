@@ -57,7 +57,7 @@ impl CommandService {
     ) -> anyhow::Result<CommandExecutionResult> {
         let target = CommandTarget::from(&command);
         let latest_execution = self.execution_repository.latest_for(&target).await;
-        let command_state = command.command_state(snapshot)?;
+        let command_state = self.dispatcher.command_state(&command, snapshot).await?;
         let outcome = match execution_decision(&command, command_state, latest_execution.as_ref()) {
             ExecutionDecision::Debounced => Ok(CommandExecutionResult::Debounced),
             ExecutionDecision::AlreadyReflected => Ok(CommandExecutionResult::AlreadyReflected),

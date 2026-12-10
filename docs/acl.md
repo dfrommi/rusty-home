@@ -20,6 +20,5 @@ A bounded channel sends each parsed report to the device-state adapter. Channel 
 
 External room temperature remains change-driven in this implementation. A room-temperature `HomeStateEvent::Changed` updates every thermostat assigned to that room. Periodic refresh is not implemented in the ACL yet.
 
-The ACL sends full heating configuration payloads. It preserves the non-idempotent `start_heating` operation by including `system_mode: heat` only when an explicit start is requested. Cached reports are currently used as a command precondition, not for field-level payload reduction.
-
+The ACL sends full heating configuration payloads. It preserves the non-idempotent `start_heating` operation by including `system_mode: heat` only when an explicit start is requested. Passive heating-limit updates are sent only when the latest report says `running_state` is `heat`; explicit start requests and off commands are not gated. A skipped passive update is not queued for replay. Cached reports are also used as a command precondition.
 Source: `app/src/acl/thermostat/`, `app/src/device_state/adapter/thermostat.rs`, and `app/src/command/adapter/thermostat.rs`.

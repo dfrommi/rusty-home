@@ -8,8 +8,7 @@ The apartment has six radiators: two in the living room, and one each in the bed
 
 **Observed on this installation:** the TRV behaves as a binary relay. It opens or closes; it does not provide PID control or a continuously variable valve position. Its opening setting limits how far open the valve goes when it is on. It does not directly command a position between open and closed. The app supplies room temperature to the TRV; the TRV's own local temperature reading is unreliable. A silent fallback to that local sensor would make the reported heating activity misleading.
 
-The current-generation TRV did not start a heating cycle when only its valve-opening setting changed while idle. Sending a heat-mode request with the setting did start it. The earlier conclusion that any configuration change starts heating was too broad. There is also an older-device observation: some TRVs reported settings as applied when they had not acted on them. A report is not proof of physical behavior.
-
+Earlier testing suggested that changing only the valve-opening setting did not start a heating cycle while idle, while sending a heat-mode request with the setting did. More recent observation shows that heating-limit updates can sometimes trigger heat, so the earlier conclusion was not reliable. The temporary ACL safeguard sends passive limit updates only when the latest reported `running_state` is `heat`; explicit start requests remain allowed. There is also an older-device observation: some TRVs reported settings as applied when they had not acted on them. A report is not proof of physical behavior.
 These are observations from this setup, not guarantees for every TRV or firmware version. The thermostat integration code records the messages the app sends and receives; this page records what the hardware did.
 
 ## Why control is difficult

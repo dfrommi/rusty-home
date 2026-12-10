@@ -76,10 +76,13 @@ impl ThermostatClient {
         self.service.current_state(radiator).await
     }
 
+    pub async fn is_reflected(&self, radiator: Radiator, target: &ThermostatTarget) -> anyhow::Result<bool> {
+        self.service.is_reflected(radiator, target).await
+    }
+
     pub async fn set_target(&self, radiator: Radiator, target: ThermostatTarget) -> anyhow::Result<()> {
         self.service.set_target(radiator, target).await
     }
-
     pub async fn set_external_temperature(&self, radiator: Radiator, temperature: DegreeCelsius) -> anyhow::Result<()> {
         self.service.set_external_temperature(radiator, temperature).await
     }

@@ -13,6 +13,8 @@ use tokio::sync::mpsc;
 
 use super::*;
 
+const MQTT_REQUEST_CHANNEL_CAPACITY: usize = 128;
+
 pub struct Mqtt {
     client: Arc<AsyncClient>,
     event_loop: EventLoop,
@@ -36,7 +38,7 @@ impl Mqtt {
         connect_props.max_packet_size = Some(1024 * 1024);
         mqttoptions.set_connect_properties(connect_props);
 
-        let (client, event_loop) = AsyncClient::new(mqttoptions, 10);
+        let (client, event_loop) = AsyncClient::new(mqttoptions, MQTT_REQUEST_CHANNEL_CAPACITY);
 
         Mqtt {
             client: Arc::new(client),

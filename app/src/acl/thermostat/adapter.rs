@@ -150,7 +150,6 @@ impl ThermostatSettings {
             ThermostatTarget::Heat {
                 target_temperature,
                 demand,
-                ..
             } => {
                 let temperature_accuracy =
                     round_to_one_decimal((target_temperature.to().0 - target_temperature.from().0).clamp(0.2, 1.0));
@@ -183,36 +182,16 @@ impl ThermostatSettings {
 
 fn heating_payload(target: &ThermostatTarget) -> serde_json::Value {
     let settings = ThermostatSettings::from_target(target);
-    match settings.mode {
-        ThermostatMode::Off => json!({
-            "system_mode": "off",
-            "occupied_heating_setpoint": 7,
-            "idle_valve_position": 0,
-            "heating_valve_position": 0,
-            "temperature_accuracy": -1,
-        }),
-        ThermostatMode::Heat => {
-            let mut payload = json!({
-                "occupied_heating_setpoint": json_no_fraction_if_zero(settings.occupied_heating_setpoint),
-                "idle_valve_position": 0,
-                "heating_valve_position": settings.valve_position as i64,
-                "temperature_accuracy": json_no_fraction_if_zero(settings.temperature_accuracy),
-            });
-            if target_requests_start(target) {
-                payload["system_mode"] = json!("heat");
-            }
-            payload
-        }
-    }
-}
-fn target_requests_start(target: &ThermostatTarget) -> bool {
-    matches!(
-        target,
-        ThermostatTarget::Heat {
-            start_heating: true,
-            ..
-        }
-    )
+    json!({
+        "system_mode": match settings.mode {
+            ThermostatMode::Off => "off",
+            ThermostatMode::Heat => "heat",
+        },
+        "occupied_heating_setpoint": json_no_fraction_if_zero(settings.occupied_heating_setpoint),
+        "idle_valve_position": 0,
+        "heating_valve_position": settings.valve_position as i64,
+        "temperature_accuracy": json_no_fraction_if_zero(settings.temperature_accuracy),
+    })
 }
 
 fn json_no_fraction_if_zero(value: f64) -> serde_json::Value {
@@ -288,7 +267,6 @@ mod tests {
             let target = ThermostatTarget::Heat {
                 target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
                 demand: Percent(demand),
-                start_heating: true,
             };
 
             assert_json_eq!(
@@ -305,26 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn heating_updates_without_a_start_request_omit_mode() {
-        for demand in [0.0, 12.0, 35.6] {
-            let target = ThermostatTarget::Heat {
-                target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
-                demand: Percent(demand),
-                start_heating: false,
-            };
-            assert_json_eq!(
-                heating_payload(&target),
-                json!({
-                    "occupied_heating_setpoint": 20,
-                    "idle_valve_position": 0,
-                    "heating_valve_position": demand.round() as i64,
-                    "temperature_accuracy": -0.4,
-                })
-            );
-        }
-    }
 
-    #[test]
     fn off_commands_force_complete_closing() {
         assert_json_eq!(
             heating_payload(&ThermostatTarget::Off),

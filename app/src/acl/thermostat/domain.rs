@@ -26,6 +26,5 @@ pub enum ThermostatTarget {
     Heat {
         target_temperature: Range<DegreeCelsius>,
         demand: Percent,
-        start_heating: bool,
     },
 }

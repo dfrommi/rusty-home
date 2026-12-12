@@ -54,7 +54,7 @@ impl ThermostatService {
             .await
             .with_context(|| format!("No thermostat state received yet for {radiator}"))?;
 
-        Ok(target_is_reflected(&state, target))
+        Ok(target_decision(&state, target) != TargetDecision::Send)
     }
 
     pub async fn set_target(&self, radiator: Radiator, target: ThermostatTarget) -> anyhow::Result<()> {
@@ -69,8 +69,9 @@ impl ThermostatService {
             .await
             .with_context(|| format!("No thermostat state received yet for {radiator}"))?;
 
-        if target_is_reflected(&state, &target) {
-            tracing::debug!(%radiator, running_state = ?state.running_state, external_temperature = state.external_temperature_input, "Thermostat target is reflected; no update needed");
+        let decision = target_decision(&state, &target);
+        if decision != TargetDecision::Send {
+            tracing::debug!(%radiator, ?decision, running_state = ?state.running_state, external_temperature = state.external_temperature_input, "Skipping thermostat update");
             return Ok(());
         }
 
@@ -87,39 +88,32 @@ impl ThermostatService {
     }
 }
 
-fn target_is_reflected(state: &ThermostatReport, target: &ThermostatTarget) -> bool {
-    report_matches_target(state, target) || !should_send_target(state, target)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TargetDecision {
+    Reflected,
+    Suppressed,
+    Send,
 }
 
-fn report_matches_target(state: &ThermostatReport, target: &ThermostatTarget) -> bool {
-    let expected = ThermostatSettings::from_target(target);
-    let Some(reported) = ThermostatSettings::from_report(state) else {
-        return false;
-    };
-    if expected != reported {
-        return false;
+fn target_decision(state: &ThermostatReport, target: &ThermostatTarget) -> TargetDecision {
+    if let ThermostatTarget::Heat {
+        target_temperature,
+        demand,
+    } = target
+        && state.running_state.as_deref() != Some("heat")
+    {
+        // A settings write can start an idle TRV, even without a mode change.
+        return if demand.0 > 0.0 && state.external_temperature_input <= target_temperature.from().0 {
+            TargetDecision::Send
+        } else {
+            TargetDecision::Suppressed
+        };
     }
 
-    !matches!(
-        target,
-        ThermostatTarget::Heat {
-            start_heating: true,
-            ..
-        }
-    ) || state.running_state.as_deref() == Some("heat")
-}
-
-fn should_send_target(state: &ThermostatReport, target: &ThermostatTarget) -> bool {
-    match target {
-        ThermostatTarget::Heat {
-            target_temperature,
-            demand,
-            ..
-        } => {
-            state.running_state.as_deref() == Some("heat")
-                || (demand.0 > 0.0 && state.external_temperature_input <= target_temperature.from().0)
-        }
-        ThermostatTarget::Off => true,
+    if ThermostatSettings::from_report(state) == Some(ThermostatSettings::from_target(target)) {
+        TargetDecision::Reflected
+    } else {
+        TargetDecision::Send
     }
 }
 
@@ -128,74 +122,71 @@ mod tests {
     use super::*;
     use crate::core::{range::Range, unit::Percent};
 
-    fn heat_target(start_heating: bool) -> ThermostatTarget {
+    use TargetDecision::*;
+
+    fn heat_target() -> ThermostatTarget {
         ThermostatTarget::Heat {
             target_temperature: Range::new(DegreeCelsius(19.0), DegreeCelsius(20.0)),
             demand: Percent(35.0),
-            start_heating,
         }
     }
 
     fn report(running_state: Option<&str>, external_temperature_input: f64) -> ThermostatReport {
         ThermostatReport {
             radiator: Radiator::Kitchen,
-            device_id: String::new(),
+            device_id: "kitchen/radiator_thermostat_sonoff_v2".to_owned(),
             last_seen: crate::t!(now),
-            system_mode: None,
+            system_mode: Some("heat".to_owned()),
             running_state: running_state.map(str::to_owned),
-
-            heating_valve_position: None,
+            heating_valve_position: Some(35.0),
             occupied_heating_setpoint: 20.0,
-            temperature_accuracy: 0.4,
+            temperature_accuracy: -1.0,
             local_temperature: 20.0,
             external_temperature_input,
         }
     }
 
     #[test]
-    fn reflected_check_matches_device_payload_and_send_policy() {
-        let target = heat_target(false);
-        let mut state = report(Some("idle"), 22.0);
-        state.device_id = "kitchen/radiator_thermostat_sonoff_v2".to_owned();
-        state.system_mode = Some("heat".to_owned());
-        state.temperature_accuracy = -1.0;
-        state.heating_valve_position = Some(35.0);
+    fn matching_settings_do_not_prevent_a_start_at_the_lower_bound() {
+        for temperature in [18.9, 19.0] {
+            assert_eq!(target_decision(&report(Some("idle"), temperature), &heat_target()), Send);
+        }
+    }
 
-        assert!(target_is_reflected(&state, &target));
+    #[test]
+    fn stale_start_and_opening_changes_cannot_restart_idle_heat_inside_the_band() {
+        for running in [Some("idle"), None] {
+            let mut state = report(running, 19.5);
+            assert_eq!(target_decision(&state, &heat_target()), Suppressed);
+            state.heating_valve_position = Some(40.0);
+            assert_eq!(target_decision(&state, &heat_target()), Suppressed);
+            assert_eq!(target_decision(&state, &ThermostatTarget::Off), Send);
+        }
+    }
 
+    #[test]
+    fn running_radiator_only_needs_changed_settings() {
+        let mut state = report(Some("heat"), 19.5);
+        assert_eq!(target_decision(&state, &heat_target()), Reflected);
         state.heating_valve_position = Some(40.0);
-        assert!(target_is_reflected(&state, &target));
-
-        state.external_temperature_input = 18.0;
-        assert!(!target_is_reflected(&state, &target));
+        assert_eq!(target_decision(&state, &heat_target()), Send);
     }
 
     #[test]
-    fn passive_limit_updates_are_sent_when_heating_or_when_cold_with_positive_demand() {
-        let target = heat_target(false);
-        assert!(should_send_target(&report(Some("heat"), 22.0), &target));
-        assert!(should_send_target(&report(Some("idle"), 18.9), &target));
-        assert!(should_send_target(&report(Some("idle"), 19.0), &target));
-        assert!(!should_send_target(&report(None, 22.0), &target));
-    }
-
-    #[test]
-    fn zero_demand_does_not_trigger_heat_while_idle() {
-        let mut target = heat_target(false);
-        let ThermostatTarget::Heat { demand, .. } = &mut target else {
-            unreachable!();
+    fn zero_demand_never_starts_idle_heat() {
+        let target = ThermostatTarget::Heat {
+            target_temperature: Range::new(DegreeCelsius(19.0), DegreeCelsius(20.0)),
+            demand: Percent(0.0),
         };
-        *demand = Percent(0.0);
-
-        assert!(!should_send_target(&report(Some("idle"), 18.0), &target));
-        assert!(should_send_target(&report(Some("heat"), 22.0), &target));
+        assert_eq!(target_decision(&report(Some("idle"), 18.0), &target), Suppressed);
     }
 
     #[test]
-    fn stale_start_cannot_restart_an_idle_radiator_inside_the_band() {
-        let state = report(Some("idle"), 19.5);
-        assert!(!should_send_target(&state, &heat_target(true)));
-        assert!(should_send_target(&report(Some("idle"), 19.0), &heat_target(true)));
-        assert!(should_send_target(&state, &ThermostatTarget::Off));
+    fn off_payload_is_not_repeated_after_confirmation() {
+        let mut state = report(Some("idle"), 19.5);
+        state.system_mode = Some("off".to_owned());
+        state.occupied_heating_setpoint = 7.0;
+        state.heating_valve_position = Some(0.0);
+        assert_eq!(target_decision(&state, &ThermostatTarget::Off), Reflected);
     }
 }

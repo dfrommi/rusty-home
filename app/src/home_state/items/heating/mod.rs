@@ -157,8 +157,8 @@ fn setpoint_for_mode(radiator: Radiator, mode: &HeatingMode) -> Range<DegreeCels
         (RoomOfRequirements, EnergySaving) => 18.0,
         (RoomOfRequirements, Comfort) => 19.0,
         (Bedroom, Away) => 16.5,
-        (Bedroom, Sleep) => 18.5,
-        (Bedroom, EnergySaving) => 18.0,
+        (Bedroom, Sleep) => 18.0,
+        (Bedroom, EnergySaving) => 17.5,
         (Bedroom, Comfort) => 19.0,
         (Kitchen, Away) => 16.0,
         (Kitchen, Sleep) => 16.5,
@@ -169,7 +169,7 @@ fn setpoint_for_mode(radiator: Radiator, mode: &HeatingMode) -> Range<DegreeCels
 
     //range: 0.2 - 1.0 with 0.2 increments
     let offset = match (radiator, mode) {
-        (Bedroom, Sleep) => 0.6,
+        (Bedroom, Sleep) => 0.8,
         (_, Comfort) | (_, Manual(_, _)) => 0.4,
         (_, EnergySaving) | (_, Sleep) | (_, Away) => 1.0,
     };

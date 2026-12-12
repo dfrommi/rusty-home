@@ -103,7 +103,7 @@ fn report_to_incoming_data(report: ThermostatReport) -> Vec<IncomingData> {
         .into(),
     );
 
-    let max_valve_position = report.heating_valve_position.or(report.valve_opening_degree);
+    let max_valve_position = report.heating_valve_position;
     if let Some(max_valve_position) = max_valve_position {
         result.push(
             DataPoint::new(
@@ -197,8 +197,7 @@ mod tests {
             last_seen: DateTime::from_static_iso("2026-01-01T12:00:00Z"),
             system_mode: Some("heat".to_owned()),
             running_state: None,
-            valve_opening_degree: Some(35.0),
-            heating_valve_position: None,
+            heating_valve_position: Some(35.0),
             occupied_heating_setpoint: 20.0,
             temperature_accuracy: -0.4,
             local_temperature: 22.0,

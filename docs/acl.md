@@ -6,7 +6,7 @@ An ACL is not an automation layer. It does not replace home-state calculation, r
 
 ## Thermostat ACL
 
-`app/src/acl/thermostat/` owns all Sonoff TRV communication:
+`app/src/acl/thermostat/` supports only Sonoff v2 TRVs. All six radiator mappings use v2 devices. The ACL owns all thermostat communication:
 
 - Radiator-to-Z2M device mapping.
 - Z2M report parsing and the latest report cache for each radiator.

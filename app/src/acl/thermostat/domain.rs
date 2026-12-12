@@ -12,7 +12,7 @@ pub struct ThermostatReport {
     pub last_seen: DateTime,
     pub system_mode: Option<String>,
     pub running_state: Option<String>,
-    pub valve_opening_degree: Option<f64>,
+
     pub heating_valve_position: Option<f64>,
     pub occupied_heating_setpoint: f64,
     pub temperature_accuracy: f64,

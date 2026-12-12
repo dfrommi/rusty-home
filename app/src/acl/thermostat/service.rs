@@ -146,7 +146,7 @@ mod tests {
             last_seen: crate::t!(now),
             system_mode: None,
             running_state: running_state.map(str::to_owned),
-            valve_opening_degree: None,
+
             heating_valve_position: None,
             occupied_heating_setpoint: 20.0,
             temperature_accuracy: 0.4,

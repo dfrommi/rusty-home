@@ -58,7 +58,7 @@ impl Z2mThermostatAdapter {
 pub async fn send_target(sender: &MqttSender, radiator: Radiator, target: &ThermostatTarget) -> anyhow::Result<()> {
     let device_id = device_id(radiator);
     sender
-        .send_transient(format!("{device_id}/set"), heating_payload(device_id, target).to_string())
+        .send_transient(format!("{device_id}/set"), heating_payload(target).to_string())
         .await?;
     record_executed(device_id);
     Ok(())
@@ -102,7 +102,7 @@ fn parse_report(device_id: &str, radiator: Radiator, payload: &str) -> anyhow::R
         last_seen: payload.last_seen,
         system_mode: payload.system_mode,
         running_state: payload.running_state,
-        valve_opening_degree: payload.valve_opening_degree,
+
         heating_valve_position: payload.heating_valve_position,
         occupied_heating_setpoint: payload.occupied_heating_setpoint,
         temperature_accuracy: payload.temperature_accuracy,
@@ -115,7 +115,7 @@ fn parse_report(device_id: &str, radiator: Radiator, payload: &str) -> anyhow::R
 struct Z2mThermostatPayload {
     system_mode: Option<String>,
     running_state: Option<String>,
-    valve_opening_degree: Option<f64>,
+
     heating_valve_position: Option<f64>,
     occupied_heating_setpoint: f64,
     temperature_accuracy: f64,
@@ -170,11 +170,7 @@ impl ThermostatSettings {
             "heat" => ThermostatMode::Heat,
             _ => return None,
         };
-        let valve_position = if report.device_id.ends_with("v2") {
-            report.heating_valve_position?
-        } else {
-            report.valve_opening_degree?
-        };
+        let valve_position = report.heating_valve_position?;
 
         Some(Self {
             mode,
@@ -185,40 +181,7 @@ impl ThermostatSettings {
     }
 }
 
-pub fn heating_payload(device_id: &str, target: &ThermostatTarget) -> serde_json::Value {
-    if device_id.ends_with("v2") {
-        heating_payload_v2(target)
-    } else {
-        heating_payload_v1(target)
-    }
-}
-
-fn heating_payload_v1(target: &ThermostatTarget) -> serde_json::Value {
-    let settings = ThermostatSettings::from_target(target);
-    match settings.mode {
-        ThermostatMode::Off => json!({
-            "system_mode": "off",
-            "occupied_heating_setpoint": 7,
-            "valve_opening_degree": 0,
-            "valve_closing_degree": 100,
-            "temperature_accuracy": -1,
-        }),
-        ThermostatMode::Heat => {
-            let mut payload = json!({
-                "occupied_heating_setpoint": json_no_fraction_if_zero(settings.occupied_heating_setpoint),
-                "valve_opening_degree": settings.valve_position as i64,
-                "valve_closing_degree": 100,
-                "temperature_accuracy": json_no_fraction_if_zero(settings.temperature_accuracy),
-            });
-            if target_requests_start(target) {
-                payload["system_mode"] = json!("heat");
-            }
-            payload
-        }
-    }
-}
-
-fn heating_payload_v2(target: &ThermostatTarget) -> serde_json::Value {
+fn heating_payload(target: &ThermostatTarget) -> serde_json::Value {
     let settings = ThermostatSettings::from_target(target);
     match settings.mode {
         ThermostatMode::Off => json!({
@@ -320,7 +283,7 @@ mod tests {
     use crate::core::{range::Range, unit::Percent};
 
     #[test]
-    fn heat_commands_preserve_the_on_amplitude_and_force_full_closing_v1() {
+    fn heat_commands_preserve_the_on_amplitude_and_force_full_closing() {
         for (demand, opening) in [(0.0, 0), (35.6, 36), (100.0, 100)] {
             let target = ThermostatTarget::Heat {
                 target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
@@ -329,29 +292,7 @@ mod tests {
             };
 
             assert_json_eq!(
-                heating_payload_v1(&target),
-                json!({
-                    "system_mode": "heat",
-                    "occupied_heating_setpoint": 20,
-                    "valve_opening_degree": opening,
-                    "valve_closing_degree": 100,
-                    "temperature_accuracy": -0.4,
-                })
-            );
-        }
-    }
-
-    #[test]
-    fn heat_commands_preserve_the_on_amplitude_and_force_full_closing_v2() {
-        for (demand, opening) in [(0.0, 0), (35.6, 36), (100.0, 100)] {
-            let target = ThermostatTarget::Heat {
-                target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
-                demand: Percent(demand),
-                start_heating: true,
-            };
-
-            assert_json_eq!(
-                heating_payload_v2(&target),
+                heating_payload(&target),
                 json!({
                     "system_mode": "heat",
                     "occupied_heating_setpoint": 20,
@@ -366,36 +307,27 @@ mod tests {
     #[test]
     fn heating_updates_without_a_start_request_omit_mode() {
         for demand in [0.0, 12.0, 35.6] {
-            for device_id in ["thermostat", "thermostat_v2"] {
-                let target = ThermostatTarget::Heat {
-                    target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
-                    demand: Percent(demand),
-                    start_heating: false,
-                };
-                let expected = if device_id.ends_with("v2") {
-                    json!({
-                        "occupied_heating_setpoint": 20,
-                        "idle_valve_position": 0,
-                        "heating_valve_position": demand.round() as i64,
-                        "temperature_accuracy": -0.4,
-                    })
-                } else {
-                    json!({
-                        "occupied_heating_setpoint": 20,
-                        "valve_opening_degree": demand.round() as i64,
-                        "valve_closing_degree": 100,
-                        "temperature_accuracy": -0.4,
-                    })
-                };
-                assert_json_eq!(heating_payload(device_id, &target), expected);
-            }
+            let target = ThermostatTarget::Heat {
+                target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
+                demand: Percent(demand),
+                start_heating: false,
+            };
+            assert_json_eq!(
+                heating_payload(&target),
+                json!({
+                    "occupied_heating_setpoint": 20,
+                    "idle_valve_position": 0,
+                    "heating_valve_position": demand.round() as i64,
+                    "temperature_accuracy": -0.4,
+                })
+            );
         }
     }
 
     #[test]
     fn off_commands_force_complete_closing() {
         assert_json_eq!(
-            heating_payload_v2(&ThermostatTarget::Off),
+            heating_payload(&ThermostatTarget::Off),
             json!({
                 "system_mode": "off",
                 "occupied_heating_setpoint": 7,

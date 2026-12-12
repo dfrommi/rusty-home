@@ -18,8 +18,6 @@ pub enum HeatingTargetState {
     Heat {
         target_temperature: Range<DegreeCelsius>,
         demand: Percent,
-        /// Request a heating start, even if heating is already enabled but idle.
-        start_heating: bool,
     },
 }
 
@@ -30,14 +28,7 @@ impl std::fmt::Display for HeatingTargetState {
             HeatingTargetState::Heat {
                 target_temperature,
                 demand,
-                start_heating,
-            } => {
-                write!(f, "Heat {} ({})", target_temperature, demand)?;
-                if *start_heating {
-                    write!(f, " [start heating]")?;
-                }
-                Ok(())
-            }
+            } => write!(f, "Heat {} ({})", target_temperature, demand),
         }
     }
 }
@@ -91,35 +82,19 @@ impl CommandBehavior for SetHeating {
     }
 
     fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
-        let (target_temperature, demand, heating_enabled, start_heating) = match &self.target_state {
-            HeatingTargetState::Off => (Range::new(DegreeCelsius(0.0), DegreeCelsius(0.0)), Percent(0.0), false, false),
+        let enabled = snapshot.try_get(HeatingEnabled::Radiator(self.device))?.value;
+        let is_reflected = match &self.target_state {
+            HeatingTargetState::Off => !enabled,
             HeatingTargetState::Heat {
                 target_temperature,
                 demand,
-                start_heating,
-            } => (target_temperature.clone(), *demand, true, *start_heating),
+            } => {
+                enabled
+                    && snapshot.try_get(SetPoint::Current(self.device))?.value == *target_temperature
+                    && snapshot.try_get(HeatingDemandLimit::Current(self.device))?.value == *demand
+                    && snapshot.try_get(self.device.current_heating_demand())?.value > Percent(0.0)
+            }
         };
-
-        let current_setpoint_range = snapshot.try_get(SetPoint::Current(self.device))?.value;
-        let current_demand = snapshot.try_get(HeatingDemandLimit::Current(self.device))?.value;
-        let current_heating_enabled = snapshot.try_get(HeatingEnabled::Radiator(self.device))?.value;
-        let is_reflected = current_setpoint_range == target_temperature
-            && current_demand == demand
-            && current_heating_enabled == heating_enabled
-            && (!start_heating || snapshot.try_get(self.device.current_heating_demand())?.value > Percent(0.0));
-
-        tracing::debug!(
-            "Checking if SetHeating command for device {:?} is reflected in state: current setpoint range: {:?}, target setpoint range: {:?}, current on-position: {:?}, target on-position: {:?}, current heating enabled: {}, target heating enabled: {}, start heating requested: {}, is_reflected: {}",
-            self.device,
-            current_setpoint_range,
-            target_temperature,
-            current_demand,
-            demand,
-            current_heating_enabled,
-            heating_enabled,
-            start_heating,
-            is_reflected
-        );
 
         Ok(if is_reflected {
             CommandState::Reflected
@@ -150,13 +125,12 @@ mod tests {
         t,
     };
 
-    fn heat(start_heating: bool) -> SetHeating {
+    fn heat() -> SetHeating {
         SetHeating {
             device: Radiator::Kitchen,
             target_state: HeatingTargetState::Heat {
                 target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
                 demand: Percent(12.0),
-                start_heating,
             },
         }
     }
@@ -199,23 +173,15 @@ mod tests {
 
     #[test]
     fn matching_heat_configuration_still_repairs_disabled_heating() -> anyhow::Result<()> {
-        let command = heat(false);
+        let command = heat();
         let snapshot = matching_configuration(&command, Some(false), None);
         assert_eq!(command.command_state(&snapshot)?, CommandState::NotReflected);
         Ok(())
     }
 
     #[test]
-    fn enabled_heating_does_not_need_to_be_active_for_normal_configuration_to_be_reflected() -> anyhow::Result<()> {
-        let command = heat(false);
-        let snapshot = matching_configuration(&command, Some(true), Some(0.0));
-        assert_eq!(command.command_state(&snapshot)?, CommandState::Reflected);
-        Ok(())
-    }
-
-    #[test]
-    fn explicit_start_is_only_reflected_once_heating_is_active() -> anyhow::Result<()> {
-        let command = heat(true);
+    fn heat_requires_confirmed_activity() -> anyhow::Result<()> {
+        let command = heat();
         for (active_demand, expected) in [(0.0, CommandState::NotReflected), (12.0, CommandState::Reflected)] {
             let snapshot = matching_configuration(&command, Some(true), Some(active_demand));
             assert_eq!(command.command_state(&snapshot)?, expected);
@@ -225,7 +191,7 @@ mod tests {
 
     #[test]
     fn missing_enabled_feedback_is_not_assumed_to_match() {
-        let command = heat(false);
+        let command = heat();
         let snapshot = matching_configuration(&command, None, None);
         assert!(command.command_state(&snapshot).is_err());
     }

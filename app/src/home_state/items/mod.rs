@@ -67,6 +67,7 @@ pub enum HomeStateValue {
     Resident(Resident, bool),
     RiskOfMould(RiskOfMould, bool),
     Ventilation(Ventilation, bool),
+    TargetHeatingActive(TargetHeatingActive, bool),
     TargetHeatingAdjustment(TargetHeatingAdjustment, AdjustmentDirection),
     TargetHeatingMode(TargetHeatingMode, HeatingMode),
     TargetHeatingDemand(TargetHeatingDemand, Percent),
@@ -175,6 +176,9 @@ impl DerivedStateProvider<HomeStateId, HomeStateValue> for HomeStateDerivedState
             HomeStateId::TargetHeatingDemand(id) => heating::target_heating_demand::HeatingDemandStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::TargetHeatingDemand(id, value)),
+            HomeStateId::TargetHeatingActive(id) => heating::target_heating_active::TargetHeatingActiveStateProvider
+                .calculate_current(id, ctx)
+                .map(|value| HomeStateValue::TargetHeatingActive(id, value)),
             HomeStateId::TargetHeatingAdjustment(id) => {
                 heating::target_heating_adjustment::TargetHeatingAdjustmentStateProvider
                     .calculate_current(id, ctx)

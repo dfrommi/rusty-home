@@ -29,11 +29,10 @@ fn thermostat_target(command: &SetHeating) -> ThermostatTarget {
         HeatingTargetState::Heat {
             target_temperature,
             demand,
-            start_heating,
         } => ThermostatTarget::Heat {
             target_temperature: target_temperature.clone(),
             demand: *demand,
-            start_heating: *start_heating,
+            start_heating: true,
         },
     }
 }

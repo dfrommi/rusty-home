@@ -1,8 +1,8 @@
 use crate::{
     command::{HeatingTargetState, SetHeating},
     core::domain::Radiator,
-    core::unit::DegreeCelsius,
-    home_state::{HeatingEnabled, HeatingMode, SetPoint, TargetHeatingDemand, TargetHeatingMode},
+    core::unit::Percent,
+    home_state::{HeatingMode, SetPoint, TargetHeatingActive, TargetHeatingDemand, TargetHeatingMode},
 };
 use r#macro::Id;
 
@@ -21,16 +21,19 @@ impl FollowTargetHeatingDemand {
 
 impl Rule for FollowTargetHeatingDemand {
     fn evaluate(&self, ctx: &RuleEvaluationContext) -> anyhow::Result<RuleResult> {
-        let setpoints = ctx.current(SetPoint::Target(self.radiator))?;
-        let demand = ctx.current(TargetHeatingDemand::ControlAndObserve(self.radiator))?;
-        let target_state = if setpoints.contains(&DegreeCelsius(0.0)) {
-            HeatingTargetState::Off
-        } else {
-            HeatingTargetState::Heat {
-                target_temperature: setpoints,
-                demand,
-                start_heating: !ctx.current(HeatingEnabled::Radiator(self.radiator))?,
+        let active = ctx.current(TargetHeatingActive::Radiator(self.radiator))?;
+        let target_state = if active {
+            let demand = ctx.current(TargetHeatingDemand::ControlAndObserve(self.radiator))?;
+            if demand > Percent(0.0) {
+                HeatingTargetState::Heat {
+                    target_temperature: ctx.current(SetPoint::Target(self.radiator))?,
+                    demand,
+                }
+            } else {
+                HeatingTargetState::Off
             }
+        } else {
+            HeatingTargetState::Off
         };
 
         let command = SetHeating {
@@ -59,21 +62,27 @@ mod tests {
         core::{
             range::Range,
             timeseries::{DataFrame, DataPoint},
-            unit::Percent,
+            unit::DegreeCelsius,
         },
         home_state::{HomeStateId, HomeStateValue, StateCalculationResult, StateSnapshot},
         t,
     };
 
-    fn context(setpoints: Range<DegreeCelsius>, enabled: Option<bool>) -> RuleEvaluationContext {
+    fn context(active: bool, demand: Option<f64>) -> RuleEvaluationContext {
         let radiator = Radiator::Kitchen;
         let mut values = vec![
-            HomeStateValue::SetPoint(SetPoint::Target(radiator), setpoints),
-            HomeStateValue::TargetHeatingDemand(TargetHeatingDemand::ControlAndObserve(radiator), Percent(12.0)),
+            HomeStateValue::TargetHeatingActive(TargetHeatingActive::Radiator(radiator), active),
             HomeStateValue::TargetHeatingMode(TargetHeatingMode::from_radiator(radiator), HeatingMode::Comfort),
         ];
-        if let Some(enabled) = enabled {
-            values.push(HomeStateValue::HeatingEnabled(HeatingEnabled::Radiator(radiator), enabled));
+        if let Some(demand) = demand {
+            values.push(HomeStateValue::SetPoint(
+                SetPoint::Target(radiator),
+                Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
+            ));
+            values.push(HomeStateValue::TargetHeatingDemand(
+                TargetHeatingDemand::ControlAndObserve(radiator),
+                Percent(demand),
+            ));
         }
         let data = values
             .into_iter()
@@ -83,37 +92,33 @@ mod tests {
     }
 
     #[test]
-    fn start_request_stops_once_received_feedback_confirms_heating_is_enabled() -> anyhow::Result<()> {
+    fn active_cycle_sends_the_full_band_and_opening() -> anyhow::Result<()> {
         let rule = FollowTargetHeatingDemand::new(Radiator::Kitchen);
-        let setpoints = Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0));
-        for enabled in [false, true, false] {
-            let result = rule.evaluate(&context(setpoints.clone(), Some(enabled)))?;
-            let RuleResult::Execute(Command::SetHeating(command)) = result else {
-                anyhow::bail!("Expected a heating command");
-            };
-            assert_eq!(
-                command.target_state,
-                HeatingTargetState::Heat {
-                    target_temperature: setpoints.clone(),
-                    demand: Percent(12.0),
-                    start_heating: !enabled,
-                }
-            );
-        }
+        let RuleResult::Execute(Command::SetHeating(command)) = rule.evaluate(&context(true, Some(12.0)))? else {
+            anyhow::bail!("Expected a heating command");
+        };
+        assert_eq!(
+            command.target_state,
+            HeatingTargetState::Heat {
+                target_temperature: Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
+                demand: Percent(12.0),
+            }
+        );
         Ok(())
     }
 
     #[test]
-    fn off_does_not_need_enabled_feedback() -> anyhow::Result<()> {
+    fn idle_cycle_or_zero_demand_turns_off_without_requesting_heat() -> anyhow::Result<()> {
         let rule = FollowTargetHeatingDemand::new(Radiator::Kitchen);
-        let result = rule.evaluate(&context(Range::new(DegreeCelsius(0.0), DegreeCelsius(0.0)), None))?;
-        assert!(matches!(
-            result,
-            RuleResult::Execute(Command::SetHeating(SetHeating {
-                target_state: HeatingTargetState::Off,
-                ..
-            }))
-        ));
+        for (active, demand) in [(false, None), (false, Some(12.0)), (true, Some(0.0))] {
+            assert!(matches!(
+                rule.evaluate(&context(active, demand))?,
+                RuleResult::Execute(Command::SetHeating(SetHeating {
+                    target_state: HeatingTargetState::Off,
+                    ..
+                }))
+            ));
+        }
         Ok(())
     }
 }

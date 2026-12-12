@@ -114,15 +114,12 @@ fn should_send_target(state: &ThermostatReport, target: &ThermostatTarget) -> bo
         ThermostatTarget::Heat {
             target_temperature,
             demand,
-            start_heating: false,
+            ..
         } => {
             state.running_state.as_deref() == Some("heat")
-                || (demand.0 > 0.0 && state.external_temperature_input < target_temperature.from().0)
+                || (demand.0 > 0.0 && state.external_temperature_input <= target_temperature.from().0)
         }
-        ThermostatTarget::Heat {
-            start_heating: true, ..
-        }
-        | ThermostatTarget::Off => true,
+        ThermostatTarget::Off => true,
     }
 }
 
@@ -178,7 +175,7 @@ mod tests {
         let target = heat_target(false);
         assert!(should_send_target(&report(Some("heat"), 22.0), &target));
         assert!(should_send_target(&report(Some("idle"), 18.9), &target));
-        assert!(!should_send_target(&report(Some("idle"), 19.0), &target));
+        assert!(should_send_target(&report(Some("idle"), 19.0), &target));
         assert!(!should_send_target(&report(None, 22.0), &target));
     }
 
@@ -195,9 +192,10 @@ mod tests {
     }
 
     #[test]
-    fn explicit_start_and_off_commands_are_not_gated() {
-        let state = report(None, 22.0);
-        assert!(should_send_target(&state, &heat_target(true)));
+    fn stale_start_cannot_restart_an_idle_radiator_inside_the_band() {
+        let state = report(Some("idle"), 19.5);
+        assert!(!should_send_target(&state, &heat_target(true)));
+        assert!(should_send_target(&report(Some("idle"), 19.0), &heat_target(true)));
         assert!(should_send_target(&state, &ThermostatTarget::Off));
     }
 }

@@ -96,29 +96,36 @@ impl DerivedStateProvider<TargetHeatingAdjustment, AdjustmentDirection> for Targ
                 Some(setpoint_strategy.adjustment_direction(room_temperature, room_roc, is_heating))
             }
             TargetHeatingAdjustment::HeatingDemand(radiator) => {
-                use AdjustmentDirection::*;
-
                 let radiator_adjustment = ctx.get(TargetHeatingAdjustment::Radiator(radiator))?.value;
 
                 let setpoint_now = ctx.get(TargetHeatingAdjustment::Setpoint(radiator))?.value;
                 let setpoint_in_15 = ctx.get(TargetHeatingAdjustment::SetpointIn15Minutes(radiator))?.value;
 
                 //Push for heat by setpoint
-                let setpoint_adjustment = setpoint_now.merge(&setpoint_in_15.no_must()).unwrap_or(Hold);
+                let setpoint_adjustment = setpoint_now
+                    .merge(&setpoint_in_15.no_must())
+                    .unwrap_or(AdjustmentDirection::Hold);
 
-                //Combine both adjustments, radiator has priority in stopping
-                match (&radiator_adjustment, &setpoint_adjustment) {
-                    (_, MustIncrease) => MustIncrease,
-                    (MustOff, _) | (_, MustOff) => MustOff,
-                    (MustDecrease, _) => MustDecrease,
-                    _ => setpoint_adjustment
-                        .merge(&radiator_adjustment)
-                        .unwrap_or(setpoint_adjustment),
-                }
-                .into()
+                Some(combine_adjustments(radiator_adjustment, setpoint_adjustment))
             }
         }
     }
+}
+
+fn combine_adjustments(radiator: AdjustmentDirection, setpoint: AdjustmentDirection) -> AdjustmentDirection {
+    use AdjustmentDirection::*;
+    match (&radiator, &setpoint) {
+        (MustOff, _) | (_, MustOff) => MustOff,
+        (_, MustIncrease) => MustIncrease,
+        (MustDecrease, _) => MustDecrease,
+        _ => setpoint.merge(&radiator).unwrap_or(setpoint),
+    }
+}
+
+#[test]
+fn radiator_cooldown_overrides_room_heat_request() {
+    use AdjustmentDirection::*;
+    assert_eq!(combine_adjustments(MustOff, MustIncrease), MustOff);
 }
 
 impl AdjustmentDirection {

@@ -8,12 +8,16 @@ The apartment has six radiators: two in the living room, and one each in the bed
 
 **Observed on this installation:** the TRV behaves as a binary relay. It opens or closes; it does not provide PID control or a continuously variable valve position. Its opening setting limits how far open the valve goes when it is on. It does not directly command a position between open and closed. The app supplies room temperature to the TRV; the TRV's own local temperature reading is unreliable. A silent fallback to that local sensor would make the reported heating activity misleading.
 
-Earlier testing suggested that changing only the valve-opening setting did not start a heating cycle while idle, while sending a heat-mode request with the setting did. More recent observation shows that heating-limit updates can sometimes trigger heat, so the earlier conclusion was not reliable. The temporary ACL safeguard sends passive limit updates only when the latest reported `running_state` is `heat`; explicit start requests remain allowed. There is also an older-device observation: some TRVs reported settings as applied when they had not acted on them. A report is not proof of physical behavior.
+On this installation, switching off stopped active heat and moved the setpoint to frost protection. Switching back to heat restored the previous target. The resident observed that changing the target or opening limit could also start heat inside the band, even without sending heat mode. This supersedes earlier tests that suggested opening changes were passive. Some older devices reported settings as applied without acting on them. A report is not proof of physical behavior.
 These are observations from this setup, not guarantees for every TRV or firmware version. The thermostat integration code records the messages the app sends and receives; this page records what the hardware did.
+
+## Current cycle policy
+
+The application decides separately for each radiator. An idle radiator starts only at or below the lower bound. A falling forecast alone cannot start it. Inside the band, the application follows that radiator's reported activity. It stops at the upper bound or when the 15-minute room forecast reaches that bound. Radiator cooldown takes priority over room demand. An inactive cycle or zero requested opening results in an off command. The TRV still receives the actual temperature band during heating.
 
 ## Why control is difficult
 
-The app sets the relay's switching conditions and the valve's on-position. The TRV controls the open/closed cycle. The duty cycle emerges from room temperature, radiator inertia, and the central heating plant; it is not a direct app output. The same on-position can deliver very different heat on different days.
+The app requests heating cycles and sets the valve's on-position. The TRV can still stop heating independently. The duty cycle emerges from room temperature, radiator inertia, and the central heating plant; it is not a direct app output. The same on-position can deliver very different heat on different days.
 
 Observations from winter 2025/26 and the August 2026 design discussion:
 

@@ -8,12 +8,16 @@ The apartment has six radiators: two in the living room, and one each in the bed
 
 **Observed on this installation:** the TRV behaves as a binary relay. It opens or closes; it does not provide PID control or a continuously variable valve position. Its opening setting limits how far open the valve goes when it is on. It does not directly command a position between open and closed. The app supplies room temperature to the TRV; the TRV's own local temperature reading is unreliable. A silent fallback to that local sensor would make the reported heating activity misleading.
 
+**Sonoff v2 display:** The resident reports that the TRVs display both current and target temperature. Use the actual room measurement and the intended heating target whenever possible. Artificial readings or elevated setpoints used to force valve movement would mislead anyone reading the display.
+
 On this installation, switching off stopped active heat and moved the setpoint to frost protection. Switching back to heat restored the previous target. The resident observed that changing the target or opening limit could also start heat inside the band, even without sending heat mode. This supersedes earlier tests that suggested opening changes were passive. Some older devices reported settings as applied without acting on them. A report is not proof of physical behavior.
 These are observations from this setup, not guarantees for every TRV or firmware version. The thermostat integration code records the messages the app sends and receives; this page records what the hardware did.
 
 ## Current cycle policy
 
 The application decides separately for each radiator. An idle radiator starts only at or below the lower bound. A falling forecast alone cannot start it. Inside the band, the application follows that radiator's reported activity. It stops at the upper bound or when the 15-minute room forecast reaches that bound. Radiator cooldown takes priority over room demand. An inactive cycle or zero requested opening results in an off command. The TRV still receives the actual temperature band during heating.
+
+Each cycle starts at the radiator’s barely-warm estimate, limited by the radiator minimum and mode maximum. The previous cycle’s opening and adjustment timer do not delay a start. Once the device reports a changed opening, the normal observation interval applies. Leaving `Hold` alone does not shorten that interval. Stop decisions bypass it.
 
 ## Why control is difficult
 

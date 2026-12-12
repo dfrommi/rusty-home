@@ -54,7 +54,13 @@ impl ThermostatService {
             .await
             .with_context(|| format!("No thermostat state received yet for {radiator}"))?;
 
-        Ok(target_decision(&state, target) != TargetDecision::Send)
+        let decision = target_decision(&state, target);
+        tracing::debug!(
+            %radiator, ?target, reported = ?ThermostatSettings::from_report(&state),
+            running_state = ?state.running_state, external_temperature = state.external_temperature_input,
+            "Thermostat command check for {radiator}: {decision:?}"
+        );
+        Ok(decision != TargetDecision::Send)
     }
 
     pub async fn set_target(&self, radiator: Radiator, target: ThermostatTarget) -> anyhow::Result<()> {

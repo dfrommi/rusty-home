@@ -63,77 +63,48 @@ fn combined_demand(
 ) -> Option<Percent> {
     let adjustment = adjustments.last()?.value.clone();
 
-    let limits = ControlLimits::new(&radiator, &mode.value, barely_warm_output);
+    let limits = ControlLimits::new(&radiator, &mode.value);
 
     if adjustment == AdjustmentDirection::MustOff {
         tracing::debug!(%radiator, "Radiator {} must off -> setting output to 0%", radiator);
         return Some(Percent(0.0));
     }
 
-    if !is_heating_now && adjustment <= AdjustmentDirection::Hold {
+    // A previous cycle's opening and adjustment timer do not apply to a new start.
+    if !is_heating_now {
+        let output = limits.clamp(barely_warm_output);
         tracing::debug!(
-            %radiator,
-            "Radiator {} already not heating currently and adjustment is down ({:?}) -> resetting output to barely warm {}", radiator, adjustment, limits.barely_warm);
-        return Some(limits.barely_warm);
+            %radiator, ?adjustment, mode = ?mode.value, minimum = %limits.min_output, maximum = %limits.max_output,
+            "Radiator {radiator} idle: barely-warm estimate {barely_warm_output}, next start opening {output}"
+        );
+        return Some(output);
     }
 
-    //Don't skip on mode change
     if !adjustment_needed(&adjustments, &reference_demand.timestamp, &mode) {
         tracing::debug!(
             %radiator,
             last_changed_at = reference_demand.timestamp.elapsed().to_iso_string(),
-            "No adjustment needed for {:?}", radiator);
+            ?adjustment,
+            "No adjustment needed for {radiator}, keeping opening at {}", reference_demand.value
+        );
         return Some(reference_demand.value);
     }
 
-    let mut output = reference_demand.value;
-    let is_coldstart = !is_heating_now;
+    let output = match adjustment {
+        AdjustmentDirection::MustOff => unreachable!("MustOff handled before the adjustment timer"),
+        AdjustmentDirection::MustDecrease | AdjustmentDirection::ShouldDecrease => reference_demand.value - limits.step,
+        AdjustmentDirection::MustIncrease | AdjustmentDirection::ShouldIncrease => reference_demand.value + limits.step,
+        AdjustmentDirection::Hold => reference_demand.value,
+    };
 
-    match adjustment {
-        AdjustmentDirection::MustOff => {
-            unreachable!("MustOff state handled already")
-        }
-        AdjustmentDirection::MustDecrease | AdjustmentDirection::ShouldDecrease => {
-            output = output - limits.step;
-            tracing::debug!(
-                %radiator,
-                "Radiator {} decreasing output by {} to {}", radiator, limits.step, output);
-        }
-        AdjustmentDirection::MustIncrease => {
-            if is_coldstart {
-                output = limits.barely_warm + limits.cold_start_must_factor * limits.step;
-                tracing::debug!(
-                    %radiator,
-                    "Radiator {} forced cold-start starting at {} (barely warm {} + factor {} * step {})",
-                    radiator, output, limits.barely_warm, limits.cold_start_must_factor, limits.step);
-            } else {
-                tracing::debug!(
-                    %radiator,
-                    "Radiator {} must increasing output by {} to {}", radiator, limits.step, output + limits.step);
-                output = output + limits.step;
-            };
-        }
-        AdjustmentDirection::ShouldIncrease => {
-            if is_coldstart {
-                output = limits.barely_warm + limits.cold_start_should_factor * limits.step;
-                tracing::debug!(
-                    %radiator,
-                    "Radiator {} gentle cold-start starting at {} (barely warm {} + factor {} * step {})",
-                    radiator, output, limits.barely_warm, limits.cold_start_should_factor, limits.step);
-            } else {
-                tracing::debug!(
-                    %radiator,
-                    "Radiator {} should increasing output by {} to {}", radiator, limits.step, output + limits.step);
-                output = output + limits.step;
-            };
-        }
-        AdjustmentDirection::Hold => {
-            tracing::debug!(%radiator, "Radiator {} hold at {}", radiator, output);
-            //no change
-        }
-    }
-
-    Some(limits.clamp(output))
+    let limited_output = limits.clamp(output);
+    tracing::debug!(
+        %radiator, ?adjustment, mode = ?mode.value, step = %limits.step,
+        minimum = %limits.min_output, maximum = %limits.max_output,
+        "Radiator {radiator} {adjustment:?}: current opening {}, requested {output}, after limits {limited_output}",
+        reference_demand.value
+    );
+    Some(limited_output)
 }
 
 //Gap: current_demand is not necessarily updated when adjustment was applied (keeps same value)
@@ -228,6 +199,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn start_after_off_respects_radiator_minimum_and_mode_maximum() {
+        let now = DateTime::from_static_iso("2026-01-01T12:00:00Z");
+        now.eval_timeshifted(async {
+            for (mode, estimate, expected) in [(HeatingMode::Comfort, 8.0, 12.0), (HeatingMode::Away, 45.0, 30.0)] {
+                let demand = combined_demand(
+                    Radiator::LivingRoomBig,
+                    DataPoint::new(mode, t!(1 hours ago)),
+                    DataFrame::new([DataPoint::new(Hold, t!(now))]),
+                    false,
+                    Percent(estimate),
+                    DataPoint::new(Percent(0.0), t!(now)),
+                );
+                assert_eq!(demand, Some(Percent(expected)));
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn leaving_hold_after_start_respects_observation_interval_except_for_cooldown() {
+        let now = DateTime::from_static_iso("2026-01-01T12:00:00Z");
+        now.eval_timeshifted(async {
+            for (adjustment, expected) in [(MustIncrease, 20.0), (ShouldDecrease, 20.0), (MustOff, 0.0)] {
+                let demand = combined_demand(
+                    Radiator::LivingRoomBig,
+                    DataPoint::new(HeatingMode::Comfort, t!(1 hours ago)),
+                    DataFrame::new([
+                        DataPoint::new(Hold, t!(5 minutes ago)),
+                        DataPoint::new(adjustment, t!(now)),
+                    ]),
+                    true,
+                    Percent(15.0),
+                    DataPoint::new(Percent(20.0), t!(5 minutes ago)),
+                );
+                assert_eq!(demand, Some(Percent(expected)));
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn idle_radiator_arms_the_barely_warm_on_position() {
         let now = DateTime::from_static_iso("2026-01-01T12:00:00Z");
         now.eval_timeshifted(async {
@@ -247,10 +259,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retained_increase_adjustments_still_use_cold_start_factors() {
+    async fn retained_increases_do_not_boost_a_new_cycle() {
         let now = DateTime::from_static_iso("2026-01-01T12:00:00Z");
         now.eval_timeshifted(async {
-            for (adjustment, expected) in [(MustIncrease, 30.0), (ShouldIncrease, 25.0)] {
+            for (adjustment, expected) in [(MustIncrease, 20.0), (ShouldIncrease, 20.0), (MustOff, 0.0)] {
                 let demand = combined_demand(
                     Radiator::LivingRoomBig,
                     DataPoint::new(HeatingMode::Comfort, t!(1 hours ago)),

@@ -96,6 +96,16 @@ impl CommandBehavior for SetHeating {
             }
         };
 
+        tracing::debug!(
+            radiator = %self.device,
+            target = ?self.target_state,
+            current_setpoint_range = ?snapshot.try_get(SetPoint::Current(self.device)).ok().map(|dp| dp.value),
+            current_opening = ?snapshot.try_get(HeatingDemandLimit::Current(self.device)).ok().map(|dp| dp.value),
+            current_demand = ?snapshot.try_get(self.device.current_heating_demand()).ok().map(|dp| dp.value),
+            enabled, is_reflected,
+            "Checking if SetHeating command for {} is reflected in state: {is_reflected}", self.device
+        );
+
         Ok(if is_reflected {
             CommandState::Reflected
         } else {

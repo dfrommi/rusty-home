@@ -23,21 +23,23 @@ impl DerivedStateProvider<TargetHeatingActive, bool> for TargetHeatingActiveStat
         let TargetHeatingActive::Radiator(radiator) = id;
         let target = ctx.get(SetPoint::Target(radiator))?.value;
         if target.contains(&DegreeCelsius(0.0)) {
+            tracing::debug!(%radiator, %target, "Heating disabled by target range for {radiator}");
             return Some(false);
         }
         let zone = radiator.heating_zone();
         let current = ctx.get(zone.room_temperature())?.value;
 
-        let adjustment = ctx.get(TargetHeatingAdjustment::Radiator(radiator));
-        let forecast = ctx.get(Temperature::RoomIn15Minutes(zone.room()));
-        cycle_active(
-            &target,
-            current,
-            forecast.map(|v| v.value),
-            adjustment.map(|v| v.value),
-            ctx.get(radiator.current_heating_demand())
-                .map(|v| v.value > Percent(0.0)),
-        )
+        let adjustment = ctx.get(TargetHeatingAdjustment::Radiator(radiator)).map(|v| v.value);
+        let forecast = ctx.get(Temperature::RoomIn15Minutes(zone.room())).map(|v| v.value);
+        let heating = ctx
+            .get(radiator.current_heating_demand())
+            .map(|v| v.value > Percent(0.0));
+        let active = cycle_active(&target, current, forecast, adjustment.clone(), heating);
+        tracing::debug!(
+            %radiator, %target, %current, ?forecast, ?adjustment, ?heating, ?active,
+            "Heating cycle for {radiator}: reported {heating:?}, requested {active:?}"
+        );
+        active
     }
 }
 

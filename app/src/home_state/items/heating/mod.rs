@@ -48,16 +48,14 @@ impl HeatingAdjustmentStrategy {
 }
 
 struct ControlLimits {
-    barely_warm: Percent,
     step: Percent,
-    cold_start_should_factor: f64,
-    cold_start_must_factor: f64,
+
     min_output: Percent,
     max_output: Percent,
 }
 
 impl ControlLimits {
-    fn new(radiator: &Radiator, mode: &HeatingMode, barely_warm_output: Percent) -> Self {
+    fn new(radiator: &Radiator, mode: &HeatingMode) -> Self {
         let (min_output, step) = match radiator {
             Radiator::LivingRoomBig | Radiator::LivingRoomSmall | Radiator::RoomOfRequirements => {
                 (Percent(12.0), Percent(5.0))
@@ -67,16 +65,7 @@ impl ControlLimits {
         };
 
         Self {
-            barely_warm: barely_warm_output,
             step,
-            cold_start_should_factor: match mode {
-                HeatingMode::Comfort | HeatingMode::Manual(_, _) => 1.0,
-                _ => 0.0,
-            },
-            cold_start_must_factor: match mode {
-                HeatingMode::Comfort | HeatingMode::Manual(_, _) => 2.0,
-                _ => 0.0,
-            },
             min_output,
             max_output: match mode {
                 HeatingMode::EnergySaving => Percent(40.0),

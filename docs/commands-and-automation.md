@@ -35,6 +35,8 @@ Rules return `Skip`, `Execute(command)`, `ExecuteTrigger(command, trigger_id)`, 
 
 `SimpleRule` suits a fixed command with boolean preconditions. `Rule` handles conditional output or other result variants. Read current trait definitions and `HomeAction` dispatch in `app/src/automation/domain/action/mod.rs`.
 
+`ctx.last_activation(self)` returns the snapshot time when this action last won this target. The key combines the command target with the action's external ID, so a shared rule can have different histories on different resources. The automation loop keeps history in memory across plans. A win counts before dispatch, even if execution fails, is debounced, or is already reflected. Skipped, failed, and unreached rules do not update history.
+
 The planner updates trigger execution-start and expiry bookkeeping after evaluating plans. See [triggers](triggers.md).
 
 Source: `app/src/automation/planner/processor.rs`.

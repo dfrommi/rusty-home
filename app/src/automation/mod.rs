@@ -35,19 +35,20 @@ impl AutomationModule {
         let mut timer = tokio::time::interval(std::time::Duration::from_secs(30));
         // Planning reconciles the latest state. Missed ticks are stale and must not create a recovery burst.
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut activations = Default::default();
         let mut last_snapshot: Option<StateSnapshot> = None;
         loop {
             tokio::select! {
                 _ = timer.tick() => {
                     if let Some(snapshot) = &last_snapshot
-                        && let Err(error) = plan_for_home(snapshot, &self.command_client, &self.trigger_client).await
+                        && let Err(error) = plan_for_home(snapshot, &self.command_client, &self.trigger_client, &mut activations).await
                     {
                         tracing::error!("Error during planning: {:?}", error);
                     }
                 },
 
                 event = self.home_state_rx.recv() => if let Some(HomeStateEvent::SnapshotUpdated(new_snapshot)) = event {
-                    if let Err(error) = plan_for_home(&new_snapshot, &self.command_client, &self.trigger_client).await {
+                    if let Err(error) = plan_for_home(&new_snapshot, &self.command_client, &self.trigger_client, &mut activations).await {
                         tracing::error!("Error during planning: {:?}", error);
                     }
                     last_snapshot = Some(new_snapshot);

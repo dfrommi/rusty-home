@@ -13,8 +13,8 @@ use std::fmt::Debug;
 use std::fmt::Display;
 
 use crate::command::Command;
-use crate::core::id::ExternalId;
 use crate::core::timeseries::DataPoint;
+use crate::core::{id::ExternalId, time::DateTime};
 use crate::trigger::UserTriggerExecution;
 use crate::trigger::UserTriggerId;
 use crate::trigger::UserTriggerTarget;
@@ -44,6 +44,7 @@ pub enum RuleResult {
 
 #[derive(Clone)]
 pub struct RuleEvaluationContext {
+    activations: HashMap<ExternalId, DateTime>,
     snapshot: StateSnapshot,
     active_triggers: HashMap<UserTriggerTarget, UserTriggerExecution>,
 }
@@ -56,9 +57,21 @@ impl RuleEvaluationContext {
             .collect();
 
         Self {
+            activations: HashMap::new(),
             snapshot,
             active_triggers: triggers_by_target,
         }
+    }
+
+    pub fn with_activations(&self, activations: &HashMap<ExternalId, DateTime>) -> Self {
+        Self {
+            activations: activations.clone(),
+            ..self.clone()
+        }
+    }
+
+    pub fn last_activation<A: Clone + Into<HomeAction>>(&self, action: &A) -> Option<DateTime> {
+        self.activations.get(&action.clone().into().ext_id()).copied()
     }
 
     pub fn inner(&self) -> &StateSnapshot {
@@ -163,6 +176,7 @@ pub enum HomeAction {
     AutoTurnOff(AutoTurnOff),
     FollowDefaultSetting(FollowDefaultSetting),
     UserTriggerAction(UserTriggerAction),
+    InitializeHeating(InitializeHeating),
     FollowTargetHeatingDemand(FollowTargetHeatingDemand),
     PauseHeatingForVentilation(PauseHeatingForVentilation),
     BlockAutomation(BlockAutomation),
@@ -186,6 +200,7 @@ impl HomeAction {
             HomeAction::AutoTurnOff(rule) => rule.evaluate(ctx),
             HomeAction::FollowDefaultSetting(rule) => rule.evaluate(ctx),
             HomeAction::UserTriggerAction(rule) => rule.evaluate(ctx),
+            HomeAction::InitializeHeating(rule) => rule.evaluate(ctx),
             HomeAction::FollowTargetHeatingDemand(rule) => rule.evaluate(ctx),
             HomeAction::PauseHeatingForVentilation(rule) => rule.evaluate(ctx),
             HomeAction::BlockAutomation(rule) => rule.evaluate(ctx),

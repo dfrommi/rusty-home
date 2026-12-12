@@ -1,11 +1,14 @@
 use anyhow::Result;
 use infrastructure::TraceContext;
+use std::collections::HashMap;
 
 use crate::automation::{HomeAction, RuleEvaluationContext, RuleResult};
 use crate::command::{Command, CommandClient, CommandExecutionResult, CommandTarget};
 use crate::core::{id::ExternalId, time::DateTime};
 use crate::home_state::StateSnapshot;
 use crate::trigger::{TriggerClient, UserTriggerId};
+
+pub type ActivationHistory = HashMap<CommandTarget, HashMap<ExternalId, DateTime>>;
 
 #[derive(Debug)]
 enum PlanResult {
@@ -28,6 +31,7 @@ pub async fn plan_for_home(
     snapshot: &StateSnapshot,
     command_client: &CommandClient,
     trigger_client: &TriggerClient,
+    activations: &mut ActivationHistory,
 ) -> anyhow::Result<()> {
     if let Some(correlation_id) = snapshot.correlation_id() {
         TraceContext::current().link_to(correlation_id);
@@ -35,7 +39,7 @@ pub async fn plan_for_home(
 
     tracing::info!("Start planning");
     let planner = Planner::new(snapshot, command_client, trigger_client)?;
-    let result = planner.run().await;
+    let result = planner.run(activations).await;
 
     if let Err(error) = &result {
         TraceContext::current().set_error(error.to_string());
@@ -73,12 +77,13 @@ impl<'a> Planner<'a> {
         })
     }
 
-    async fn run(self) -> Result<()> {
+    async fn run(self, activations: &mut ActivationHistory) -> Result<()> {
         let resource_plans = crate::automation::domain::resource_plans();
         let mut active_trigger_ids = Vec::new();
 
         for (resource, rules) in &resource_plans {
-            match self.evaluate_resource_plan(resource, rules).await {
+            let history = activations.entry(resource.clone()).or_default();
+            match self.evaluate_resource_plan(resource, rules, history).await {
                 Ok(result) => {
                     if matches!(result, PlanResult::Executed(_)) {
                         TraceContext::current().set_ok();
@@ -100,12 +105,18 @@ impl<'a> Planner<'a> {
 
     #[tracing::instrument(
         name = "process_resource",
-        skip(self, rules),
+        skip(self, rules, history),
         fields(resource = %resource, otel.name = %resource)
     )]
-    async fn evaluate_resource_plan(&self, resource: &CommandTarget, rules: &[HomeAction]) -> Result<PlanResult> {
+    async fn evaluate_resource_plan(
+        &self,
+        resource: &CommandTarget,
+        rules: &[HomeAction],
+        history: &mut HashMap<ExternalId, DateTime>,
+    ) -> Result<PlanResult> {
+        let context = self.context.with_activations(history);
         for action in rules {
-            match self.process_action(resource, action).await {
+            match self.process_action(resource, action, &context, history).await {
                 Ok(Some(result)) => {
                     if matches!(result, PlanResult::Executed(_)) {
                         TraceContext::current().set_ok();
@@ -128,33 +139,23 @@ impl<'a> Planner<'a> {
         skip_all,
         fields(resource = %resource, action = %action, otel.name = %action)
     )]
-    async fn process_action(&self, resource: &CommandTarget, action: &HomeAction) -> Result<Option<PlanResult>> {
+    async fn process_action(
+        &self,
+        resource: &CommandTarget,
+        action: &HomeAction,
+        context: &RuleEvaluationContext,
+        history: &mut HashMap<ExternalId, DateTime>,
+    ) -> Result<Option<PlanResult>> {
         let trace = TraceContext::current();
-        let ext_id = action.ext_id();
-
-        match action.evaluate(&self.context) {
-            Ok(RuleResult::ExecuteDefault) => {
-                trace.set_ok();
-                match resource.to_default_command() {
-                    Some(command) => Ok(Some(self.execute_command(None, command, ext_id).await)),
-                    None => Ok(None),
-                }
-            }
-            Ok(RuleResult::Execute(command)) => {
-                trace.set_ok();
-                Ok(Some(self.execute_command(None, command, ext_id).await))
-            }
-            Ok(RuleResult::ExecuteTrigger(command, trigger_id)) => {
-                trace.set_ok();
-                Ok(Some(self.execute_command(Some(trigger_id), command, ext_id).await))
-            }
-            Ok(RuleResult::Skip) => Ok(None),
-            Err(error) => {
-                tracing::error!("Error evaluating action {}: {:?}", action, error);
-                trace.set_error(error.to_string());
-                Err(error)
-            }
-        }
+        let decision = evaluate_action(resource, action, context, history).inspect_err(|error| {
+            tracing::error!("Error evaluating action {}: {:?}", action, error);
+            trace.set_error(error.to_string());
+        })?;
+        let Some((command, trigger_id)) = decision else {
+            return Ok(None);
+        };
+        trace.set_ok();
+        Ok(Some(self.execute_command(trigger_id, command, action.ext_id()).await))
     }
 
     async fn execute_command(
@@ -198,3 +199,66 @@ impl<'a> Planner<'a> {
             .map(|_| ())
     }
 }
+
+fn evaluate_action(
+    resource: &CommandTarget,
+    action: &HomeAction,
+    context: &RuleEvaluationContext,
+    history: &mut HashMap<ExternalId, DateTime>,
+) -> Result<Option<(Command, Option<UserTriggerId>)>> {
+    let decision = match action.evaluate(context)? {
+        RuleResult::ExecuteDefault => resource.to_default_command().map(|command| (command, None)),
+        RuleResult::Execute(command) => Some((command, None)),
+        RuleResult::ExecuteTrigger(command, id) => Some((command, Some(id))),
+        RuleResult::Skip => None,
+    };
+    if decision.is_some() {
+        history.insert(action.ext_id(), context.inner().timestamp());
+    }
+    Ok(decision)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::automation::domain::resource_plans;
+
+    #[test]
+    fn default_claim_is_visible_only_on_its_resource_in_the_next_run() -> Result<()> {
+        let plans = resource_plans();
+        let mut history = ActivationHistory::new();
+        let first = RuleEvaluationContext::new(StateSnapshot::default(), vec![]);
+        let action = plans[0].1.last().unwrap();
+        let mut targets = plans
+            .iter()
+            .map(|(target, _)| target)
+            .filter(|target| target.to_default_command().is_some());
+        let target = targets.next().unwrap();
+        let other = targets.next().unwrap();
+        let no_default = plans
+            .iter()
+            .map(|(target, _)| target)
+            .find(|target| target.to_default_command().is_none())
+            .unwrap();
+        for resource in [target, no_default] {
+            evaluate_action(resource, action, &first, history.entry(resource.clone()).or_default())?;
+        }
+        assert_eq!(first.last_activation(action), None);
+        let next = RuleEvaluationContext::new(StateSnapshot::default(), vec![]);
+        for (resource, expected) in [
+            (target, Some(first.inner().timestamp())),
+            (other, None),
+            (no_default, None),
+        ] {
+            assert_eq!(
+                next.with_activations(history.entry(resource.clone()).or_default())
+                    .last_activation(action),
+                expected
+            );
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod heating_tests;

@@ -97,26 +97,18 @@ impl ThermostatService {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TargetDecision {
     Reflected,
-    Suppressed,
     Send,
 }
 
 fn target_decision(state: &ThermostatReport, target: &ThermostatTarget) -> TargetDecision {
-    if let ThermostatTarget::Heat {
-        target_temperature,
-        demand,
-    } = target
-        && state.running_state.as_deref() != Some("heat")
-    {
-        // A settings write can start an idle TRV, even without a mode change.
-        return if demand.0 > 0.0 && state.external_temperature_input <= target_temperature.from().0 {
-            TargetDecision::Send
-        } else {
-            TargetDecision::Suppressed
-        };
-    }
-
-    if ThermostatSettings::from_report(state) == Some(ThermostatSettings::from_target(target)) {
+    let reflected = match target {
+        ThermostatTarget::Off => state.system_mode.as_deref() == Some("off"),
+        ThermostatTarget::Heat { .. } => {
+            state.running_state.as_deref() == Some("heat")
+                && ThermostatSettings::from_report(state) == Some(ThermostatSettings::from_target(target))
+        }
+    };
+    if reflected {
         TargetDecision::Reflected
     } else {
         TargetDecision::Send
@@ -160,12 +152,12 @@ mod tests {
     }
 
     #[test]
-    fn stale_start_and_opening_changes_cannot_restart_idle_heat_inside_the_band() {
+    fn heat_inside_the_band_requires_reported_activity() {
         for running in [Some("idle"), None] {
             let mut state = report(running, 19.5);
-            assert_eq!(target_decision(&state, &heat_target()), Suppressed);
+            assert_eq!(target_decision(&state, &heat_target()), Send);
             state.heating_valve_position = Some(40.0);
-            assert_eq!(target_decision(&state, &heat_target()), Suppressed);
+            assert_eq!(target_decision(&state, &heat_target()), Send);
             assert_eq!(target_decision(&state, &ThermostatTarget::Off), Send);
         }
     }
@@ -179,20 +171,10 @@ mod tests {
     }
 
     #[test]
-    fn zero_demand_never_starts_idle_heat() {
-        let target = ThermostatTarget::Heat {
-            target_temperature: Range::new(DegreeCelsius(19.0), DegreeCelsius(20.0)),
-            demand: Percent(0.0),
-        };
-        assert_eq!(target_decision(&report(Some("idle"), 18.0), &target), Suppressed);
-    }
-
-    #[test]
     fn off_payload_is_not_repeated_after_confirmation() {
         let mut state = report(Some("idle"), 19.5);
         state.system_mode = Some("off".to_owned());
-        state.occupied_heating_setpoint = 7.0;
-        state.heating_valve_position = Some(0.0);
+        state.heating_valve_position = None;
         assert_eq!(target_decision(&state, &ThermostatTarget::Off), Reflected);
     }
 }

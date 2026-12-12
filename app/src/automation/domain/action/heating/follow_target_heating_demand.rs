@@ -1,8 +1,6 @@
 use crate::{
-    command::{HeatingTargetState, SetHeating},
     core::domain::Radiator,
-    core::unit::Percent,
-    home_state::{HeatingMode, SetPoint, TargetHeatingActive, TargetHeatingDemand, TargetHeatingMode},
+    home_state::{HeatingRequired, TargetHeatingMode},
 };
 use r#macro::Id;
 
@@ -21,36 +19,9 @@ impl FollowTargetHeatingDemand {
 
 impl Rule for FollowTargetHeatingDemand {
     fn evaluate(&self, ctx: &RuleEvaluationContext) -> anyhow::Result<RuleResult> {
-        let active = ctx.current(TargetHeatingActive::Radiator(self.radiator))?;
-        let target_state = if active {
-            let demand = ctx.current(TargetHeatingDemand::ControlAndObserve(self.radiator))?;
-            if demand > Percent(0.0) {
-                HeatingTargetState::Heat {
-                    target_temperature: ctx.current(SetPoint::Target(self.radiator))?,
-                    demand,
-                }
-            } else {
-                HeatingTargetState::Off
-            }
-        } else {
-            HeatingTargetState::Off
-        };
-
-        let command = SetHeating {
-            device: self.radiator,
-            target_state,
-        };
-
-        let zone = self.radiator.heating_zone();
-        let mode = ctx.current(TargetHeatingMode::HeatingZone(zone))?;
-
-        if let HeatingMode::Manual(_, trigger_id) = mode {
-            tracing::info!("Manual mode active; applying target heating demand");
-            Ok(RuleResult::ExecuteTrigger(command.into(), trigger_id))
-        } else {
-            tracing::info!("Applying target heating demand");
-            Ok(RuleResult::Execute(command.into()))
-        }
+        let active = ctx.current(HeatingRequired::Radiator(self.radiator))?;
+        let mode = ctx.current(TargetHeatingMode::from_radiator(self.radiator))?;
+        super::heating_command(ctx, self.radiator, mode, active)
     }
 }
 
@@ -58,20 +29,23 @@ impl Rule for FollowTargetHeatingDemand {
 mod tests {
     use super::*;
     use crate::{
-        command::Command,
+        command::{Command, HeatingTargetState, SetHeating},
         core::{
             range::Range,
             timeseries::{DataFrame, DataPoint},
-            unit::DegreeCelsius,
+            unit::{DegreeCelsius, Percent},
         },
-        home_state::{HomeStateId, HomeStateValue, StateCalculationResult, StateSnapshot},
+        home_state::{
+            HeatingMode, HomeStateId, HomeStateValue, SetPoint, StateCalculationResult, StateSnapshot,
+            TargetHeatingDemand,
+        },
         t,
     };
 
     fn context(active: bool, demand: Option<f64>) -> RuleEvaluationContext {
         let radiator = Radiator::Kitchen;
         let mut values = vec![
-            HomeStateValue::TargetHeatingActive(TargetHeatingActive::Radiator(radiator), active),
+            HomeStateValue::HeatingRequired(HeatingRequired::Radiator(radiator), active),
             HomeStateValue::TargetHeatingMode(TargetHeatingMode::from_radiator(radiator), HeatingMode::Comfort),
         ];
         if let Some(demand) = demand {

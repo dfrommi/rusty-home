@@ -15,7 +15,11 @@ These are observations from this setup, not guarantees for every TRV or firmware
 
 ## Current cycle policy
 
-The application decides separately for each radiator. An idle radiator starts only at or below the lower bound. A falling forecast alone cannot start it. Inside the band, the application follows that radiator's reported activity. It stops at the upper bound or when the 15-minute room forecast reaches that bound. Radiator cooldown takes priority over room demand. An inactive cycle or zero requested opening results in an off command. The TRV still receives the actual temperature band during heating.
+The application decides separately for each radiator. `HeatingPermitted` blocks heat when the target is disabled, radiator cooldown requires `MustOff`, or the measured or 15-minute forecast room temperature reaches the upper bound. `HeatingRequired` also applies normal hysteresis: start at or below the lower bound and follow the radiator’s reported activity inside the band. A falling forecast alone cannot start heat. Zero requested opening means Off. The TRV receives the actual temperature band during heating.
+
+On entry to Comfort, each new Manual trigger (even at the same setpoint), and Sleep in the bedroom only, the first decision uses `HeatingPermitted`. This can start an idle radiator inside the band. An initial Off also counts: cooling into the band later does not start heat. A higher-priority ventilation pause defers that decision. Both actions preserve the Manual trigger ID.
+
+`InitializeHeating` compares its [last activation](commands-and-automation.md) with the zone’s deduplicated `TargetHeatingMode` timestamp. The two living-room radiators share that timestamp but initialize independently. Restart clears activation history, so an existing mode can initialize again. There is no confirmation period or retry if the TRV still reports idle on the next evaluation.
 
 Each cycle starts at the radiator’s barely-warm estimate, limited by the radiator minimum and mode maximum. The previous cycle’s opening and adjustment timer do not delay a start. Once the device reports a changed opening, the normal observation interval applies. Leaving `Hold` alone does not shorten that interval. Stop decisions bypass it.
 

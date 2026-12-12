@@ -1,6 +1,7 @@
 use crate::automation::domain::action::{
     AutoTurnOff, BlockAutomation, Dehumidify, FollowDefaultSetting, FollowTargetHeatingDemand, HomeAction,
-    InformDeviceState, InformWindowOpen, PauseHeatingForVentilation, PurifyAir, RemoteTurnOff, UserTriggerAction,
+    InformDeviceState, InformWindowOpen, InitializeHeating, PauseHeatingForVentilation, PurifyAir, RemoteTurnOff,
+    UserTriggerAction,
 };
 use crate::command::{
     BuzzDoorTarget, CommandTarget, ControlFanTarget, EnergySavingDevice, Fan, NotificationLight, PowerToggle,
@@ -90,6 +91,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             .into(),
             vec![
                 PauseHeatingForVentilation::new(Radiator::LivingRoomBig).into(),
+                InitializeHeating::OnModeChange(Radiator::LivingRoomBig).into(),
                 FollowTargetHeatingDemand::new(Radiator::LivingRoomBig).into(),
             ],
         ),
@@ -100,6 +102,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             .into(),
             vec![
                 PauseHeatingForVentilation::new(Radiator::LivingRoomSmall).into(),
+                InitializeHeating::OnModeChange(Radiator::LivingRoomSmall).into(),
                 FollowTargetHeatingDemand::new(Radiator::LivingRoomSmall).into(),
             ],
         ),
@@ -110,6 +113,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             .into(),
             vec![
                 PauseHeatingForVentilation::new(Radiator::Bedroom).into(),
+                InitializeHeating::OnModeChange(Radiator::Bedroom).into(),
                 FollowTargetHeatingDemand::new(Radiator::Bedroom).into(),
             ],
         ),
@@ -120,6 +124,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             .into(),
             vec![
                 PauseHeatingForVentilation::new(Radiator::Kitchen).into(),
+                InitializeHeating::OnModeChange(Radiator::Kitchen).into(),
                 FollowTargetHeatingDemand::new(Radiator::Kitchen).into(),
             ],
         ),
@@ -130,6 +135,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             .into(),
             vec![
                 PauseHeatingForVentilation::new(Radiator::RoomOfRequirements).into(),
+                InitializeHeating::OnModeChange(Radiator::RoomOfRequirements).into(),
                 FollowTargetHeatingDemand::new(Radiator::RoomOfRequirements).into(),
             ],
         ),
@@ -140,6 +146,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             .into(),
             vec![
                 PauseHeatingForVentilation::new(Radiator::Bathroom).into(),
+                InitializeHeating::OnModeChange(Radiator::Bathroom).into(),
                 FollowTargetHeatingDemand::new(Radiator::Bathroom).into(),
             ],
         ),
@@ -209,6 +216,7 @@ mod tests {
                 rules.as_slice(),
                 [
                     HomeAction::PauseHeatingForVentilation(_),
+                    HomeAction::InitializeHeating(_),
                     HomeAction::FollowTargetHeatingDemand(_),
                     HomeAction::FollowDefaultSetting(_),
                 ]

@@ -171,6 +171,20 @@ mod tests {
     }
 
     #[test]
+    fn running_feedback_cannot_confirm_the_requested_system_mode() {
+        let mut state = report(Some("heat"), 19.5);
+        for mode in [None, Some("unexpected"), Some("off")] {
+            state.system_mode = mode.map(str::to_owned);
+            assert_eq!(target_decision(&state, &heat_target()), Send);
+        }
+        state.running_state = Some("idle".to_owned());
+        for mode in [None, Some("unexpected"), Some("heat")] {
+            state.system_mode = mode.map(str::to_owned);
+            assert_eq!(target_decision(&state, &ThermostatTarget::Off), Send);
+        }
+    }
+
+    #[test]
     fn off_payload_is_not_repeated_after_confirmation() {
         let mut state = report(Some("idle"), 19.5);
         state.system_mode = Some("off".to_owned());

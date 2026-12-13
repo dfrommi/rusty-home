@@ -11,8 +11,8 @@ use crate::{
         unit::{DegreeCelsius, Percent},
     },
     home_state::{
-        AdjustmentDirection, HeatingMode, HeatingPermitted, HeatingRequired, HomeStateId, HomeStateValue, SetPoint,
-        StateCalculationResult, TargetHeatingAdjustment, TargetHeatingDemand, TargetHeatingMode, Ventilation,
+        AdjustmentDirection, HeatingMode, HeatingPermitted, HeatingRequired, HeatingSetPoint, HomeStateId,
+        HomeStateValue, StateCalculationResult, TargetHeatingMode, ValveOpening, ValveOpeningAdjustment, Ventilation,
     },
     t,
 };
@@ -50,17 +50,17 @@ impl HeatingRun {
                 self.ventilating,
             ),
             HomeStateValue::TargetHeatingMode(TargetHeatingMode::from_radiator(radiator), self.mode.clone()),
-            HomeStateValue::TargetHeatingAdjustment(
-                TargetHeatingAdjustment::HeatingDemand(radiator),
+            HomeStateValue::ValveOpeningAdjustment(
+                ValveOpeningAdjustment::Combined(radiator),
                 AdjustmentDirection::Hold,
             ),
             HomeStateValue::HeatingPermitted(HeatingPermitted::Radiator(radiator), self.permitted),
             HomeStateValue::HeatingRequired(HeatingRequired::Radiator(radiator), false),
-            HomeStateValue::SetPoint(SetPoint::Target(radiator), Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0))),
-            HomeStateValue::TargetHeatingDemand(
-                TargetHeatingDemand::ControlAndObserve(radiator),
-                Percent(self.opening),
+            HomeStateValue::HeatingSetPoint(
+                HeatingSetPoint::HeatingZone(radiator.heating_zone()),
+                Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
             ),
+            HomeStateValue::ValveOpening(ValveOpening::Target(radiator), Percent(self.opening)),
         ];
         let data = values
             .into_iter()
@@ -155,5 +155,13 @@ fn sleep_initializes_only_the_bedroom() -> Result<()> {
         run.plan(&mut ActivationHistory::new())?.0,
         HeatingTargetState::Heat { .. }
     ));
+    Ok(())
+}
+
+#[test]
+fn explicit_off_keeps_the_trigger_and_does_not_initialize_with_the_displayed_target() -> Result<()> {
+    let id = UserTriggerId::from(1);
+    let run = HeatingRun::idle(Radiator::Kitchen, HeatingMode::Off(id.clone()));
+    assert_eq!(run.plan(&mut ActivationHistory::new())?, (HeatingTargetState::Off, Some(id)));
     Ok(())
 }

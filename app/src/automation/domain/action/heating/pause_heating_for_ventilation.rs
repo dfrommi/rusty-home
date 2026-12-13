@@ -3,8 +3,10 @@ use r#macro::Id;
 
 use crate::{
     command::{Command, HeatingTargetState, SetHeating},
-    core::{domain::Radiator, time::DateTime, timeseries::DataPoint, unit::Percent},
-    home_state::{AdjustmentDirection, HeatingMode, TargetHeatingAdjustment, TargetHeatingMode, Ventilation},
+    core::{domain::Radiator, time::DateTime, timeseries::DataPoint},
+    home_state::{
+        AdjustmentDirection, HeatingActive, HeatingMode, TargetHeatingMode, ValveOpeningAdjustment, Ventilation,
+    },
     t,
     trigger::UserTriggerTarget,
 };
@@ -37,7 +39,7 @@ impl SimpleRule for PauseHeatingForVentilation {
         let target_mode = ctx.current(TargetHeatingMode::HeatingZone(zone))?;
 
         let manual_request_ts = match &target_mode {
-            HeatingMode::Manual(_, trigger_id) => ctx
+            HeatingMode::Manual(_, trigger_id) | HeatingMode::Off(trigger_id) => ctx
                 .latest_trigger(UserTriggerTarget::Heating(zone))
                 .filter(|trigger| trigger.id == *trigger_id)
                 .map(|trigger| trigger.timestamp),
@@ -45,12 +47,8 @@ impl SimpleRule for PauseHeatingForVentilation {
         };
 
         // Control inputs may be missing while ventilating; they must not prevent the pause.
-        let adjustment = ctx
-            .current_dp(TargetHeatingAdjustment::HeatingDemand(self.radiator))
-            .ok();
-        let is_heating = ctx
-            .current(self.radiator.current_heating_demand())
-            .is_ok_and(|demand| demand > Percent(0.0));
+        let adjustment = ctx.current_dp(ValveOpeningAdjustment::Combined(self.radiator)).ok();
+        let is_heating = ctx.current(HeatingActive::Radiator(self.radiator)).unwrap_or(false);
 
         should_pause(&ventilation, target_mode, manual_request_ts, adjustment, is_heating)
     }

@@ -11,7 +11,7 @@ pub enum Temperature {
     Outside,
     Room(Room),
     Radiator(Radiator),
-    RadiatorExternalTempSensor(Radiator),
+    ThermostatExternal(Radiator),
     RadiatorIn15Minutes(Radiator),
     RoomIn15Minutes(Room),
     BedroomCorner,
@@ -56,9 +56,8 @@ impl DerivedStateProvider<Temperature, DegreeCelsius> for TemperatureStateProvid
                 }
             },
             Temperature::Radiator(thermostat) => ctx.device_state(DeviceTemperature::Radiator(thermostat))?.value,
-            Temperature::RadiatorExternalTempSensor(radiator) => {
-                ctx.device_state(DeviceTemperature::ThermostatExternalInput(radiator))?
-                    .value
+            Temperature::ThermostatExternal(radiator) => {
+                ctx.device_state(DeviceTemperature::ThermostatExternal(radiator))?.value
             }
             Temperature::RadiatorIn15Minutes(thermostat) => {
                 let current = ctx.device_state(DeviceTemperature::Radiator(thermostat))?.value;

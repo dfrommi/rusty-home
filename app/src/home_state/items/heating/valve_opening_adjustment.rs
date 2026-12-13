@@ -2,9 +2,9 @@ use r#macro::{EnumVariants, Id};
 
 use crate::{
     core::domain::Radiator,
-    core::unit::{DegreeCelsius, Percent, RateOfChange},
+    core::unit::{DegreeCelsius, RateOfChange},
     home_state::{
-        HeatingDemand, SetPoint, TargetHeatingMode, Temperature, TemperatureChange,
+        HeatingActive, HeatingSetPoint, TargetHeatingMode, Temperature, TemperatureChange,
         calc::{DerivedStateProvider, StateCalculationContext},
     },
 };
@@ -12,12 +12,12 @@ use crate::{
 use super::{radiator_strategy, setpoint_strategy};
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, Id, EnumVariants)]
-pub enum TargetHeatingAdjustment {
-    Radiator(Radiator),
-    RadiatorIn15Minutes(Radiator),
-    Setpoint(Radiator),
-    SetpointIn15Minutes(Radiator),
-    HeatingDemand(Radiator),
+pub enum ValveOpeningAdjustment {
+    RadiatorTemperature(Radiator),
+    RadiatorTemperatureIn15Minutes(Radiator),
+    RoomTemperature(Radiator),
+    RoomTemperatureIn15Minutes(Radiator),
+    Combined(Radiator),
 }
 
 #[derive(Debug, Clone, Ord, PartialOrd, Eq, PartialEq, derive_more::Display)]
@@ -36,70 +36,72 @@ pub enum AdjustmentDirection {
     MustOff = -3,
 }
 
-pub struct TargetHeatingAdjustmentStateProvider;
+pub struct ValveOpeningAdjustmentStateProvider;
 
-impl DerivedStateProvider<TargetHeatingAdjustment, AdjustmentDirection> for TargetHeatingAdjustmentStateProvider {
+impl DerivedStateProvider<ValveOpeningAdjustment, AdjustmentDirection> for ValveOpeningAdjustmentStateProvider {
     fn calculate_current(
         &self,
-        id: TargetHeatingAdjustment,
+        id: ValveOpeningAdjustment,
         ctx: &StateCalculationContext,
     ) -> Option<AdjustmentDirection> {
         let radiator = match id {
-            TargetHeatingAdjustment::Radiator(radiator) => radiator,
-            TargetHeatingAdjustment::RadiatorIn15Minutes(radiator) => radiator,
-            TargetHeatingAdjustment::Setpoint(radiator) => radiator,
-            TargetHeatingAdjustment::SetpointIn15Minutes(radiator) => radiator,
-            TargetHeatingAdjustment::HeatingDemand(radiator) => radiator,
+            ValveOpeningAdjustment::RadiatorTemperature(radiator) => radiator,
+            ValveOpeningAdjustment::RadiatorTemperatureIn15Minutes(radiator) => radiator,
+            ValveOpeningAdjustment::RoomTemperature(radiator) => radiator,
+            ValveOpeningAdjustment::RoomTemperatureIn15Minutes(radiator) => radiator,
+            ValveOpeningAdjustment::Combined(radiator) => radiator,
         };
         let heating_zone = radiator.heating_zone();
         let mode = ctx.get(TargetHeatingMode::from_radiator(radiator))?;
 
+        if matches!(mode.value, super::HeatingMode::Off(_)) {
+            return Some(AdjustmentDirection::MustOff);
+        }
+        let is_heating = ctx.get(HeatingActive::Radiator(radiator))?.value;
         match id {
-            TargetHeatingAdjustment::Radiator(radiator) => {
+            ValveOpeningAdjustment::RadiatorTemperature(radiator) => {
                 let radiator_temperature = ctx.get(radiator.surface_temperature())?.value;
                 let radiator_roc = ctx.get(TemperatureChange::Radiator(radiator))?.value;
                 let room_temperature = ctx.get(heating_zone.room_temperature())?.value;
-                let is_heating = ctx.get(HeatingDemand::Radiator(radiator))?.value > Percent(0.0);
 
                 let radiator_strategy = radiator_strategy(room_temperature, mode.value);
                 Some(radiator_strategy.adjustment_direction(radiator_temperature, radiator_roc, is_heating))
             }
-            TargetHeatingAdjustment::RadiatorIn15Minutes(radiator) => {
+            ValveOpeningAdjustment::RadiatorTemperatureIn15Minutes(radiator) => {
                 let radiator_temperature = ctx.get(Temperature::RadiatorIn15Minutes(radiator))?.value;
                 //Assume current ROC still active in 15 minutes
                 let radiator_roc = ctx.get(TemperatureChange::Radiator(radiator))?.value;
                 let room_temperature = ctx.get(Temperature::RoomIn15Minutes(heating_zone.room()))?.value;
-                let is_heating = ctx.get(HeatingDemand::Radiator(radiator))?.value > Percent(0.0);
 
                 let radiator_strategy = radiator_strategy(room_temperature, mode.value);
                 Some(radiator_strategy.adjustment_direction(radiator_temperature, radiator_roc, is_heating))
             }
-            TargetHeatingAdjustment::Setpoint(radiator) => {
+            ValveOpeningAdjustment::RoomTemperature(_) => {
                 let room_temperature = ctx.get(heating_zone.room_temperature())?.value;
                 let room_roc = ctx.get(TemperatureChange::Room(heating_zone.room()))?.value;
-                let setpoint = ctx.get(SetPoint::Target(radiator))?.value;
-                let is_heating = ctx.get(HeatingDemand::Radiator(radiator))?.value > Percent(0.0);
+                let setpoint = ctx.get(HeatingSetPoint::HeatingZone(heating_zone))?.value;
 
                 let setpoint_strategy = setpoint_strategy(setpoint, mode.value);
 
                 Some(setpoint_strategy.adjustment_direction(room_temperature, room_roc, is_heating))
             }
-            TargetHeatingAdjustment::SetpointIn15Minutes(radiator) => {
+            ValveOpeningAdjustment::RoomTemperatureIn15Minutes(_) => {
                 let room_temperature = ctx.get(Temperature::RoomIn15Minutes(heating_zone.room()))?.value;
                 //Assume current ROC still active in 15 minutes
                 let room_roc = ctx.get(TemperatureChange::Room(heating_zone.room()))?.value;
-                let setpoint = ctx.get(SetPoint::Target(radiator))?.value;
-                let is_heating = ctx.get(HeatingDemand::Radiator(radiator))?.value > Percent(0.0);
+                let setpoint = ctx.get(HeatingSetPoint::HeatingZone(heating_zone))?.value;
 
                 let setpoint_strategy = setpoint_strategy(setpoint, mode.value);
 
                 Some(setpoint_strategy.adjustment_direction(room_temperature, room_roc, is_heating))
             }
-            TargetHeatingAdjustment::HeatingDemand(radiator) => {
-                let radiator_adjustment = ctx.get(TargetHeatingAdjustment::Radiator(radiator))?.value;
+            ValveOpeningAdjustment::Combined(radiator) => {
+                let radiator_adjustment = ctx.get(ValveOpeningAdjustment::RadiatorTemperature(radiator))?.value;
 
-                let setpoint_now = ctx.get(TargetHeatingAdjustment::Setpoint(radiator))?.value;
-                let setpoint_in_15 = ctx.get(TargetHeatingAdjustment::SetpointIn15Minutes(radiator))?.value;
+                let setpoint_now = ctx.get(ValveOpeningAdjustment::RoomTemperature(radiator))?.value;
+                let setpoint_in_15 = ctx
+                    .get(ValveOpeningAdjustment::RoomTemperatureIn15Minutes(radiator))?
+                    .value;
 
                 //Push for heat by setpoint
                 let setpoint_adjustment = setpoint_now

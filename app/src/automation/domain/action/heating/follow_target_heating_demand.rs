@@ -36,8 +36,8 @@ mod tests {
             unit::{DegreeCelsius, Percent},
         },
         home_state::{
-            HeatingMode, HomeStateId, HomeStateValue, SetPoint, StateCalculationResult, StateSnapshot,
-            TargetHeatingDemand,
+            HeatingMode, HeatingSetPoint, HomeStateId, HomeStateValue, StateCalculationResult, StateSnapshot,
+            ValveOpening,
         },
         t,
     };
@@ -49,14 +49,11 @@ mod tests {
             HomeStateValue::TargetHeatingMode(TargetHeatingMode::from_radiator(radiator), HeatingMode::Comfort),
         ];
         if let Some(demand) = demand {
-            values.push(HomeStateValue::SetPoint(
-                SetPoint::Target(radiator),
+            values.push(HomeStateValue::HeatingSetPoint(
+                HeatingSetPoint::HeatingZone(radiator.heating_zone()),
                 Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
             ));
-            values.push(HomeStateValue::TargetHeatingDemand(
-                TargetHeatingDemand::ControlAndObserve(radiator),
-                Percent(demand),
-            ));
+            values.push(HomeStateValue::ValveOpening(ValveOpening::Target(radiator), Percent(demand)));
         }
         let data = values
             .into_iter()

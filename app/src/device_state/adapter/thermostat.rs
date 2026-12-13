@@ -3,13 +3,12 @@ use tokio::sync::mpsc;
 use crate::{
     acl::thermostat::ThermostatReport,
     core::{
-        domain::Radiator,
         timeseries::DataPoint,
         unit::{DegreeCelsius, Percent},
     },
     device_state::{
-        DeviceAvailability, DeviceAvailabilityItem, DeviceStateValue, HeatingDemand, HeatingDemandLimit,
-        HeatingEnabled, SetPoint, Temperature,
+        DeviceAvailability, DeviceAvailabilityItem, DeviceStateValue, EffectiveValveOpening, HeatingSetPoint,
+        Temperature, ThermostatHeating, ThermostatInHeatMode, ValveOpeningLimit,
         adapter::{IncomingData, IncomingDataSource},
     },
 };
@@ -45,7 +44,7 @@ fn report_to_incoming_data(report: ThermostatReport) -> Vec<IncomingData> {
     let mut result = vec![
         DataPoint::new(
             DeviceStateValue::Temperature(
-                Temperature::ThermostatOnDevice(radiator),
+                Temperature::ThermostatInternal(radiator),
                 DegreeCelsius(report.local_temperature),
             ),
             report.last_seen,
@@ -53,7 +52,7 @@ fn report_to_incoming_data(report: ThermostatReport) -> Vec<IncomingData> {
         .into(),
         DataPoint::new(
             DeviceStateValue::Temperature(
-                Temperature::ThermostatExternalInput(radiator),
+                Temperature::ThermostatExternal(radiator),
                 DegreeCelsius(report.external_temperature_input),
             ),
             report.last_seen,
@@ -67,37 +66,28 @@ fn report_to_incoming_data(report: ThermostatReport) -> Vec<IncomingData> {
         .into(),
     ];
 
-    let (setpoint_lower, setpoint_upper, demand_upper, heating_demand) = heating_ids(radiator);
-
-    if let Some(mode) = report.system_mode.as_deref() {
+    if let Some(mode @ ("heat" | "off")) = report.system_mode.as_deref() {
         result.push(
             DataPoint::new(
-                DeviceStateValue::HeatingEnabled(HeatingEnabled::Radiator(radiator), mode == "heat"),
+                DeviceStateValue::ThermostatInHeatMode(ThermostatInHeatMode::Radiator(radiator), mode == "heat"),
                 report.last_seen,
             )
             .into(),
         );
     }
 
-    let is_off = report.system_mode.as_deref() == Some("off");
-    let (setpoint_lower_value, setpoint_upper_value) = if is_off {
-        (DegreeCelsius(0.0), DegreeCelsius(0.0))
-    } else {
-        (
-            DegreeCelsius(report.occupied_heating_setpoint + report.temperature_accuracy),
-            DegreeCelsius(report.occupied_heating_setpoint),
-        )
-    };
+    let setpoint_lower_value = DegreeCelsius(report.occupied_heating_setpoint + report.temperature_accuracy);
+    let setpoint_upper_value = DegreeCelsius(report.occupied_heating_setpoint);
     result.push(
         DataPoint::new(
-            DeviceStateValue::SetPoint(setpoint_upper, setpoint_upper_value),
+            DeviceStateValue::HeatingSetPoint(HeatingSetPoint::Upper(radiator), setpoint_upper_value),
             report.last_seen,
         )
         .into(),
     );
     result.push(
         DataPoint::new(
-            DeviceStateValue::SetPoint(setpoint_lower, setpoint_lower_value),
+            DeviceStateValue::HeatingSetPoint(HeatingSetPoint::Lower(radiator), setpoint_lower_value),
             report.last_seen,
         )
         .into(),
@@ -107,23 +97,33 @@ fn report_to_incoming_data(report: ThermostatReport) -> Vec<IncomingData> {
     if let Some(max_valve_position) = max_valve_position {
         result.push(
             DataPoint::new(
-                DeviceStateValue::HeatingDemandLimit(demand_upper, Percent(max_valve_position).clamp()),
+                DeviceStateValue::ValveOpeningLimit(
+                    ValveOpeningLimit::Radiator(radiator),
+                    Percent(max_valve_position).clamp(),
+                ),
                 report.last_seen,
             )
             .into(),
         );
     }
 
-    if let (Some(running_state), Some(max_valve_position)) = (report.running_state, max_valve_position) {
-        let heating_demand_value = match running_state.as_str() {
-            "idle" => Some(0.0),
-            "heat" => Some(max_valve_position),
-            _ => None,
-        };
-        if let Some(value) = heating_demand_value {
+    if let Some(state @ ("heat" | "idle")) = report.running_state.as_deref() {
+        let heating = state == "heat";
+        result.push(
+            DataPoint::new(
+                DeviceStateValue::ThermostatHeating(ThermostatHeating::Radiator(radiator), heating),
+                report.last_seen,
+            )
+            .into(),
+        );
+        if let Some(limit) = max_valve_position {
+            let opening = if heating { limit } else { 0.0 };
             result.push(
                 DataPoint::new(
-                    DeviceStateValue::HeatingDemand(heating_demand, Percent(value).clamp()),
+                    DeviceStateValue::EffectiveValveOpening(
+                        EffectiveValveOpening::Radiator(radiator),
+                        Percent(opening).clamp(),
+                    ),
                     report.last_seen,
                 )
                 .into(),
@@ -134,51 +134,10 @@ fn report_to_incoming_data(report: ThermostatReport) -> Vec<IncomingData> {
     result
 }
 
-fn heating_ids(radiator: Radiator) -> (SetPoint, SetPoint, HeatingDemandLimit, HeatingDemand) {
-    match radiator {
-        Radiator::LivingRoomBig => (
-            SetPoint::LivingRoomBigLower,
-            SetPoint::LivingRoomBig,
-            HeatingDemandLimit::LivingRoomBigUpper,
-            HeatingDemand::LivingRoomBig,
-        ),
-        Radiator::LivingRoomSmall => (
-            SetPoint::LivingRoomSmallLower,
-            SetPoint::LivingRoomSmall,
-            HeatingDemandLimit::LivingRoomSmallUpper,
-            HeatingDemand::LivingRoomSmall,
-        ),
-        Radiator::Bedroom => (
-            SetPoint::BedroomLower,
-            SetPoint::Bedroom,
-            HeatingDemandLimit::BedroomUpper,
-            HeatingDemand::Bedroom,
-        ),
-        Radiator::Kitchen => (
-            SetPoint::KitchenLower,
-            SetPoint::Kitchen,
-            HeatingDemandLimit::KitchenUpper,
-            HeatingDemand::Kitchen,
-        ),
-        Radiator::RoomOfRequirements => (
-            SetPoint::RoomOfRequirementsLower,
-            SetPoint::RoomOfRequirements,
-            HeatingDemandLimit::RoomOfRequirementsUpper,
-            HeatingDemand::RoomOfRequirements,
-        ),
-        Radiator::Bathroom => (
-            SetPoint::BathroomLower,
-            SetPoint::Bathroom,
-            HeatingDemandLimit::BathroomUpper,
-            HeatingDemand::Bathroom,
-        ),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::time::DateTime;
+    use crate::core::{domain::Radiator, time::DateTime};
 
     fn values(report: ThermostatReport) -> Vec<DeviceStateValue> {
         report_to_incoming_data(report)
@@ -212,22 +171,46 @@ mod tests {
             assert!(
                 values
                     .iter()
-                    .any(|value| matches!(value, DeviceStateValue::HeatingDemandLimit(_, Percent(35.0))))
+                    .any(|value| matches!(value, DeviceStateValue::ValveOpeningLimit(_, Percent(35.0))))
             );
         }
     }
 
     #[test]
-    fn heating_enabled_comes_from_reported_mode_not_active_demand() {
+    fn off_keeps_the_reported_frost_protection_band() {
+        let mut report = report(Radiator::Kitchen);
+        report.system_mode = Some("off".to_owned());
+        report.occupied_heating_setpoint = 5.0;
+        let values = values(report);
+        assert!(values.contains(&DeviceStateValue::HeatingSetPoint(
+            HeatingSetPoint::Upper(Radiator::Kitchen),
+            DegreeCelsius(5.0)
+        )));
+        assert!(values.contains(&DeviceStateValue::HeatingSetPoint(
+            HeatingSetPoint::Lower(Radiator::Kitchen),
+            DegreeCelsius(4.6)
+        )));
+    }
+
+    #[test]
+    fn heat_mode_and_effective_opening_use_independent_report_fields() {
         for radiator in Radiator::variants() {
-            for mode in ["heat", "off", "unexpected"] {
+            for mode in ["heat", "off"] {
                 for running_state in ["idle", "heat"] {
                     let mut report = report(*radiator);
                     report.system_mode = Some(mode.to_owned());
                     report.running_state = Some(running_state.to_owned());
                     let values = values(report);
-                    assert!(values.contains(&DeviceStateValue::HeatingEnabled(
-                        HeatingEnabled::Radiator(*radiator),
+                    assert!(values.contains(&DeviceStateValue::ThermostatHeating(
+                        ThermostatHeating::Radiator(*radiator),
+                        running_state == "heat",
+                    )));
+                    assert!(values.contains(&DeviceStateValue::EffectiveValveOpening(
+                        EffectiveValveOpening::Radiator(*radiator),
+                        Percent(if running_state == "heat" { 35.0 } else { 0.0 }),
+                    )));
+                    assert!(values.contains(&DeviceStateValue::ThermostatInHeatMode(
+                        ThermostatInHeatMode::Radiator(*radiator),
                         mode == "heat",
                     )));
                 }
@@ -236,14 +219,34 @@ mod tests {
     }
 
     #[test]
-    fn missing_mode_does_not_invent_heating_enabled_feedback() {
-        let mut report = report(Radiator::Kitchen);
-        report.system_mode = None;
+    fn activity_does_not_require_a_mode_or_an_opening_report() {
+        for (running, active) in [("heat", true), ("idle", false)] {
+            let mut report = report(Radiator::Kitchen);
+            report.system_mode = None;
+            report.running_state = Some(running.to_owned());
+            report.heating_valve_position = None;
+            let values = values(report);
+            assert!(values.contains(&DeviceStateValue::ThermostatHeating(
+                ThermostatHeating::Radiator(Radiator::Kitchen),
+                active
+            )));
+            assert!(!values.iter().any(|v| matches!(
+                v,
+                DeviceStateValue::ThermostatInHeatMode(..) | DeviceStateValue::EffectiveValveOpening(..)
+            )));
+        }
+    }
 
-        assert!(
-            !values(report)
-                .iter()
-                .any(|value| matches!(value, DeviceStateValue::HeatingEnabled(_, _)))
-        );
+    #[test]
+    fn missing_and_unrecognized_signals_are_not_off_or_idle() {
+        for signal in [None, Some("unexpected".to_owned())] {
+            let mut report = report(Radiator::Kitchen);
+            report.system_mode = signal.clone();
+            report.running_state = signal;
+            assert!(!values(report).iter().any(|v| matches!(
+                v,
+                DeviceStateValue::ThermostatInHeatMode(..) | DeviceStateValue::ThermostatHeating(..)
+            )));
+        }
     }
 }

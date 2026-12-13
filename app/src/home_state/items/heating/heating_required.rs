@@ -1,11 +1,7 @@
 use crate::{
-    core::{
-        domain::Radiator,
-        range::Range,
-        unit::{DegreeCelsius, Percent},
-    },
+    core::{domain::Radiator, range::Range, unit::DegreeCelsius},
     home_state::{
-        HeatingPermitted, SetPoint,
+        HeatingActive, HeatingPermitted, HeatingSetPoint,
         calc::{DerivedStateProvider, StateCalculationContext},
     },
 };
@@ -24,11 +20,9 @@ impl DerivedStateProvider<HeatingRequired, bool> for HeatingRequiredStateProvide
         if !ctx.get(HeatingPermitted::Radiator(radiator))?.value {
             return Some(false);
         }
-        let target = ctx.get(SetPoint::Target(radiator))?.value;
+        let target = ctx.get(HeatingSetPoint::HeatingZone(radiator.heating_zone()))?.value;
         let current = ctx.get(radiator.heating_zone().room_temperature())?.value;
-        let heating = ctx
-            .get(radiator.current_heating_demand())
-            .map(|v| v.value > Percent(0.0));
+        let heating = ctx.get(HeatingActive::Radiator(radiator)).map(|v| v.value);
         let required = heating_required(&target, current, heating);
         tracing::debug!(%radiator, %target, %current, ?heating, ?required,
             "Heating cycle for {radiator}: reported {heating:?}, requested {required:?}");

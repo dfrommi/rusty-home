@@ -1,73 +1,26 @@
 use super::{Accessory, HomekitCommand};
-use crate::home_state::{HeatingDemand, HeatingMode, HomeStateValue, SetPoint, TargetHeatingMode, Temperature};
+use crate::home_state::{HeatingActive, HeatingMode, HeatingSetPoint, HomeStateValue, TargetHeatingMode};
 use crate::trigger::{HeatingRequest, UserTrigger};
 use crate::{
-    core::domain::{HeatingZone, Radiator},
+    core::domain::HeatingZone,
     core::unit::DegreeCelsius,
     frontends::homekit::{HomekitCharacteristic, HomekitEvent, HomekitService, HomekitTarget, HomekitTargetConfig},
 };
 
-#[derive(Default, Clone, Copy)]
-struct ThermostatStatus {
-    set_point: Option<DegreeCelsius>,
-    user_controlled: Option<bool>,
-    display_units_sent: bool,
-}
-
 pub struct Thermostat {
     name: &'static str,
     zone: HeatingZone,
-    temperature: Temperature,
-    set_point: SetPoint,
-    target_heating_mode: TargetHeatingMode,
-    heating_demand: HeatingDemand,
-    status: ThermostatStatus,
+    set_point: Option<DegreeCelsius>,
+    display_units_sent: bool,
 }
 
 impl Thermostat {
     pub fn new(name: &'static str, zone: HeatingZone) -> Self {
-        let (temperature, set_point, target_heating_mode, heating_demand) = match zone {
-            //TODO handle multiple radiators properly
-            HeatingZone::LivingRoom => (
-                zone.room_temperature(),
-                SetPoint::Current(Radiator::LivingRoomBig),
-                TargetHeatingMode::HeatingZone(HeatingZone::LivingRoom),
-                HeatingDemand::Radiator(Radiator::LivingRoomBig),
-            ),
-            HeatingZone::Bedroom => (
-                zone.room_temperature(),
-                SetPoint::Current(Radiator::Bedroom),
-                TargetHeatingMode::HeatingZone(HeatingZone::Bedroom),
-                HeatingDemand::Radiator(Radiator::Bedroom),
-            ),
-            HeatingZone::Kitchen => (
-                zone.room_temperature(),
-                SetPoint::Current(Radiator::Kitchen),
-                TargetHeatingMode::HeatingZone(HeatingZone::Kitchen),
-                HeatingDemand::Radiator(Radiator::Kitchen),
-            ),
-            HeatingZone::RoomOfRequirements => (
-                zone.room_temperature(),
-                SetPoint::Current(Radiator::RoomOfRequirements),
-                TargetHeatingMode::HeatingZone(HeatingZone::RoomOfRequirements),
-                HeatingDemand::Radiator(Radiator::RoomOfRequirements),
-            ),
-            HeatingZone::Bathroom => (
-                zone.room_temperature(),
-                SetPoint::Current(Radiator::Bathroom),
-                TargetHeatingMode::HeatingZone(HeatingZone::Bathroom),
-                HeatingDemand::Radiator(Radiator::Bathroom),
-            ),
-        };
-
         Self {
             name,
             zone,
-            temperature,
-            set_point,
-            target_heating_mode,
-            heating_demand,
-            status: ThermostatStatus::default(),
+            set_point: None,
+            display_units_sent: false,
         }
     }
 }
@@ -89,35 +42,33 @@ impl Accessory for Thermostat {
     fn export_state(&mut self, state: &HomeStateValue) -> Vec<HomekitEvent> {
         let mut events = Vec::new();
 
-        if !self.status.display_units_sent {
-            self.status.display_units_sent = true;
+        if !self.display_units_sent {
+            self.display_units_sent = true;
             //Celsius
             events.push(self.event(HomekitCharacteristic::TemperatureDisplayUnits, serde_json::json!(0)));
         }
 
         match state {
-            HomeStateValue::Temperature(temperature, value) if *temperature == self.temperature => {
+            HomeStateValue::Temperature(temperature, value) if *temperature == self.zone.room_temperature() => {
                 events.push(self.event(HomekitCharacteristic::CurrentTemperature, serde_json::json!(value.0)));
             }
-            HomeStateValue::SetPoint(set_point, value) if *set_point == self.set_point => {
-                self.status.set_point = Some(*value.to());
-
+            HomeStateValue::HeatingSetPoint(HeatingSetPoint::HeatingZone(zone), value) if *zone == self.zone => {
+                self.set_point = Some(*value.to());
                 events.push(self.event(HomekitCharacteristic::TargetTemperature, serde_json::json!(value.to().0)));
-                if let Some(event) = self.target_state_event() {
-                    events.push(event);
-                }
             }
-            HomeStateValue::TargetHeatingMode(heating_mode, value) if *heating_mode == self.target_heating_mode => {
-                let user_controlled = matches!(value, HeatingMode::Manual(_, _));
-                self.status.user_controlled = Some(user_controlled);
-
-                if let Some(event) = self.target_state_event() {
-                    events.push(event);
-                }
+            HomeStateValue::TargetHeatingMode(TargetHeatingMode::HeatingZone(zone), mode) if *zone == self.zone => {
+                let state = match mode {
+                    HeatingMode::Off(_) => 0,
+                    HeatingMode::Manual(..) => 1,
+                    HeatingMode::Comfort | HeatingMode::Sleep | HeatingMode::EnergySaving | HeatingMode::Away => 3,
+                };
+                events.push(self.event(HomekitCharacteristic::TargetHeatingCoolingState, serde_json::json!(state)));
             }
-            HomeStateValue::HeatingDemand(demand, value) if *demand == self.heating_demand => {
-                let state = if value.0 > 0.0 { 1 } else { 0 };
-                events.push(self.event(HomekitCharacteristic::CurrentHeatingCoolingState, serde_json::json!(state)));
+            HomeStateValue::HeatingActive(HeatingActive::HeatingZone(zone), active) if *zone == self.zone => {
+                events.push(self.event(
+                    HomekitCharacteristic::CurrentHeatingCoolingState,
+                    serde_json::json!(u8::from(*active)),
+                ));
             }
             _ => {}
         }
@@ -163,7 +114,6 @@ impl Accessory for Thermostat {
                         vec![HomekitCommand::immediate_canceling(trigger, target)]
                     }
                     1 => self
-                        .status
                         .set_point
                         .map(|temperature| {
                             HomekitCommand::immediate(self.zone_trigger(HeatingRequest::Heat(temperature)))
@@ -211,19 +161,77 @@ impl Thermostat {
             request,
         }
     }
+}
 
-    fn target_state_event(&self) -> Option<HomekitEvent> {
-        let set_point = self.status.set_point?;
-        let user_controlled = self.status.user_controlled?;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::{domain::Radiator, range::Range};
+    use crate::home_state::ThermostatSetPoint;
+    use HomekitCharacteristic::*;
 
-        let value = if user_controlled {
-            1 // Heat (manual override)
-        } else if set_point > DegreeCelsius(0.0) {
-            3 // Auto (schedule-driven heating)
-        } else {
-            0 // Off
-        };
+    #[test]
+    fn cycling_off_only_changes_activity_and_heat_reuses_the_zone_target() {
+        let zone = HeatingZone::LivingRoom;
+        let mut thermostat = Thermostat::new("Test", zone);
+        let mode = thermostat.export_state(&HomeStateValue::TargetHeatingMode(
+            TargetHeatingMode::HeatingZone(zone),
+            HeatingMode::Comfort,
+        ));
+        assert!(
+            mode.iter()
+                .any(|e| e.target == thermostat.target(TargetHeatingCoolingState) && e.value == 3)
+        );
+        let target = thermostat.export_state(&HomeStateValue::HeatingSetPoint(
+            HeatingSetPoint::HeatingZone(zone),
+            Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0)),
+        ));
+        assert_eq!(target[0].target, thermostat.target(TargetTemperature));
+        assert_eq!(target[0].value, 20.0);
+        for active in [true, false, true] {
+            if !active {
+                assert!(
+                    thermostat
+                        .export_state(&HomeStateValue::ThermostatSetPoint(
+                            ThermostatSetPoint::Radiator(Radiator::LivingRoomBig),
+                            Range::new(DegreeCelsius(4.6), DegreeCelsius(5.0))
+                        ))
+                        .is_empty()
+                );
+            }
+            let events =
+                thermostat.export_state(&HomeStateValue::HeatingActive(HeatingActive::HeatingZone(zone), active));
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].target, thermostat.target(CurrentHeatingCoolingState));
+            assert_eq!(events[0].value, u8::from(active));
+        }
+        let heat = thermostat.event(TargetHeatingCoolingState, serde_json::json!(1));
+        let commands = thermostat.process_triggers(&heat);
+        assert!(matches!(
+            commands[0].trigger,
+            UserTrigger::Heating {
+                request: HeatingRequest::Heat(DegreeCelsius(20.0)),
+                ..
+            }
+        ));
+    }
 
-        Some(self.event(HomekitCharacteristic::TargetHeatingCoolingState, serde_json::json!(value)))
+    #[test]
+    fn explicit_off_and_manual_heat_do_not_depend_on_the_order_of_setpoint_reports() {
+        let zone = HeatingZone::Bedroom;
+        let mut thermostat = Thermostat::new("Test", zone);
+        for (mode, expected) in [
+            (HeatingMode::Off(1_i64.into()), 0),
+            (HeatingMode::Manual(DegreeCelsius(21.0), 2_i64.into()), 1),
+            (HeatingMode::Sleep, 3),
+        ] {
+            let events =
+                thermostat.export_state(&HomeStateValue::TargetHeatingMode(TargetHeatingMode::HeatingZone(zone), mode));
+            assert!(
+                events.iter().any(
+                    |event| event.target == thermostat.target(TargetHeatingCoolingState) && event.value == expected
+                )
+            );
+        }
     }
 }

@@ -1,25 +1,22 @@
-pub mod heating_demand;
-pub mod heating_demand_limit;
-pub mod heating_enabled;
+pub mod heating_active;
 pub mod heating_permitted;
 pub mod heating_required;
-pub mod set_point;
-pub mod target_heating_adjustment;
-pub mod target_heating_demand;
+pub mod heating_set_point;
 pub mod target_heating_mode;
+mod target_valve_opening;
+pub mod valve_opening;
+pub mod valve_opening_adjustment;
 
-pub use heating_demand::HeatingDemand;
-pub use heating_demand_limit::HeatingDemandLimit;
-pub use heating_enabled::HeatingEnabled;
+pub use heating_active::HeatingActive;
 pub use heating_permitted::HeatingPermitted;
 pub use heating_required::HeatingRequired;
-pub use set_point::SetPoint;
-pub use target_heating_adjustment::{AdjustmentDirection, TargetHeatingAdjustment};
-pub use target_heating_demand::TargetHeatingDemand;
+pub use heating_set_point::{HeatingSetPoint, ThermostatSetPoint};
 pub use target_heating_mode::*;
+pub use valve_opening::ValveOpening;
+pub use valve_opening_adjustment::{AdjustmentDirection, ValveOpeningAdjustment};
 
 use crate::{
-    core::domain::Radiator,
+    core::domain::{HeatingZone, Radiator},
     core::{
         range::Range,
         unit::{DegreeCelsius, Percent, RateOfChange},
@@ -66,17 +63,18 @@ impl ControlLimits {
             Radiator::Bathroom => (Percent(10.0), Percent(7.0)),
         };
 
+        let max_output = match mode {
+            HeatingMode::EnergySaving => Percent(40.0),
+            HeatingMode::Comfort => Percent(50.0),
+            HeatingMode::Manual(_, _) => Percent(60.0),
+            HeatingMode::Sleep => Percent(40.0),
+            HeatingMode::Away => Percent(30.0),
+            HeatingMode::Off(_) => Percent(0.0),
+        };
         Self {
             step,
-            min_output,
-            max_output: match mode {
-                HeatingMode::EnergySaving => Percent(40.0),
-                HeatingMode::Comfort => Percent(50.0),
-                HeatingMode::Manual(_, _) => Percent(60.0),
-                HeatingMode::Sleep => Percent(40.0),
-                HeatingMode::Away => Percent(30.0),
-            }
-            .max(min_output),
+            min_output: min_output.min(max_output),
+            max_output,
         }
     }
 
@@ -100,7 +98,7 @@ fn radiator_strategy(current_room_temperature: DegreeCelsius, mode: HeatingMode)
         HeatingMode::EnergySaving => 8.0,
         HeatingMode::Sleep => 8.0,
 
-        HeatingMode::Away => 6.0,
+        HeatingMode::Off(_) | HeatingMode::Away => 6.0,
     };
 
     HeatingAdjustmentStrategy::new(
@@ -119,7 +117,7 @@ fn setpoint_strategy(setpoint: Range<DegreeCelsius>, mode: HeatingMode) -> Heati
         HeatingMode::Manual(_, _) | HeatingMode::Comfort => 0.75,
         HeatingMode::EnergySaving | HeatingMode::Sleep => 0.5,
 
-        HeatingMode::Away => 0.2,
+        HeatingMode::Off(_) | HeatingMode::Away => 0.2,
     };
 
     HeatingAdjustmentStrategy::new(
@@ -129,22 +127,23 @@ fn setpoint_strategy(setpoint: Range<DegreeCelsius>, mode: HeatingMode) -> Heati
     )
 }
 
-fn setpoint_for_mode(radiator: Radiator, mode: &HeatingMode) -> Range<DegreeCelsius> {
+fn setpoint_for_mode(zone: HeatingZone, mode: &HeatingMode) -> Option<Range<DegreeCelsius>> {
     use HeatingMode::*;
-    use Radiator::*;
+    use HeatingZone::*;
 
     //TODO make more elaborate, detect need for heat better
     let now = t!(now);
     let is_warmish_outside = (3..=9).contains(&now.month()) && (now.time().is_between(t!(7:00), t!(21:00)));
 
-    let t = match (radiator, mode) {
+    let t = match (zone, mode) {
+        (_, Off(_)) => return None,
         (_, Manual(t, _)) => t.0,
 
         (_, _) if is_warmish_outside => 15.0,
-        (LivingRoomBig, Away) | (LivingRoomSmall, Away) => 17.0,
-        (LivingRoomBig, Sleep) | (LivingRoomSmall, Sleep) => 18.5,
-        (LivingRoomBig, EnergySaving) | (LivingRoomSmall, EnergySaving) => 19.0,
-        (LivingRoomBig, Comfort) | (LivingRoomSmall, Comfort) => 20.0,
+        (LivingRoom, Away) => 17.0,
+        (LivingRoom, Sleep) => 18.5,
+        (LivingRoom, EnergySaving) => 19.0,
+        (LivingRoom, Comfort) => 20.0,
         (RoomOfRequirements, Away) => 16.0,
         (RoomOfRequirements, Sleep) => 17.0,
         (RoomOfRequirements, EnergySaving) => 18.0,
@@ -161,11 +160,12 @@ fn setpoint_for_mode(radiator: Radiator, mode: &HeatingMode) -> Range<DegreeCels
     };
 
     //range: 0.2 - 1.0 with 0.2 increments
-    let offset = match (radiator, mode) {
+    let offset = match (zone, mode) {
+        (_, Off(_)) => return None,
         (Bedroom, Sleep) => 0.8,
         (_, Comfort) | (_, Manual(_, _)) => 0.4,
         (_, EnergySaving) | (_, Sleep) | (_, Away) => 1.0,
     };
 
-    Range::new(DegreeCelsius(t), DegreeCelsius(t - offset))
+    Some(Range::new(DegreeCelsius(t), DegreeCelsius(t - offset)))
 }

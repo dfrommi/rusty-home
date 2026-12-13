@@ -69,19 +69,18 @@ pub enum HomeStateValue {
     Ventilation(Ventilation, bool),
     HeatingPermitted(HeatingPermitted, bool),
     HeatingRequired(HeatingRequired, bool),
-    TargetHeatingAdjustment(TargetHeatingAdjustment, AdjustmentDirection),
+    ValveOpeningAdjustment(ValveOpeningAdjustment, AdjustmentDirection),
     TargetHeatingMode(TargetHeatingMode, HeatingMode),
-    TargetHeatingDemand(TargetHeatingDemand, Percent),
+    HeatingActive(HeatingActive, bool),
 
     EnergySaving(EnergySaving, bool),
     FanActivity(FanActivity, FanAirflow),
-    HeatingDemand(HeatingDemand, Percent),
-    HeatingDemandLimit(HeatingDemandLimit, Percent),
-    HeatingEnabled(HeatingEnabled, bool),
+    ValveOpening(ValveOpening, Percent),
+    ThermostatSetPoint(ThermostatSetPoint, Range<DegreeCelsius>),
     PowerAvailable(PowerAvailable, bool),
     Presence(Presence, bool),
     RelativeHumidity(RelativeHumidity, Percent),
-    SetPoint(SetPoint, Range<DegreeCelsius>),
+    HeatingSetPoint(HeatingSetPoint, Range<DegreeCelsius>),
     Temperature(Temperature, DegreeCelsius),
     TemperatureChange(TemperatureChange, RateOfChange<DegreeCelsius>),
 }
@@ -147,15 +146,12 @@ impl DerivedStateProvider<HomeStateId, HomeStateValue> for HomeStateDerivedState
             HomeStateId::FanActivity(id) => fan_activity::FanActivityStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::FanActivity(id, value)),
-            HomeStateId::HeatingDemand(id) => heating::heating_demand::HeatingDemandStateProvider
+            HomeStateId::ValveOpening(id) => heating::valve_opening::ValveOpeningStateProvider
                 .calculate_current(id, ctx)
-                .map(|value| HomeStateValue::HeatingDemand(id, value)),
-            HomeStateId::HeatingDemandLimit(id) => heating::heating_demand_limit::HeatingDemandLimitStateProvider
+                .map(|value| HomeStateValue::ValveOpening(id, value)),
+            HomeStateId::HeatingActive(id) => heating::heating_active::HeatingActiveStateProvider
                 .calculate_current(id, ctx)
-                .map(|value| HomeStateValue::HeatingDemandLimit(id, value)),
-            HomeStateId::HeatingEnabled(id) => heating::heating_enabled::HeatingEnabledStateProvider
-                .calculate_current(id, ctx)
-                .map(|value| HomeStateValue::HeatingEnabled(id, value)),
+                .map(|value| HomeStateValue::HeatingActive(id, value)),
             HomeStateId::PowerAvailable(id) => power_available::PowerAvailableStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::PowerAvailable(id, value)),
@@ -165,28 +161,28 @@ impl DerivedStateProvider<HomeStateId, HomeStateValue> for HomeStateDerivedState
             HomeStateId::RelativeHumidity(id) => relative_humidity::RelativeHumidityStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::RelativeHumidity(id, value)),
-            HomeStateId::SetPoint(id) => heating::set_point::SetPointStateProvider
+            HomeStateId::HeatingSetPoint(id) => heating::heating_set_point::HeatingSetPointStateProvider
                 .calculate_current(id, ctx)
-                .map(|value| HomeStateValue::SetPoint(id, value)),
+                .map(|value| HomeStateValue::HeatingSetPoint(id, value)),
             HomeStateId::Temperature(id) => temperature::TemperatureStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::Temperature(id, value)),
             HomeStateId::TemperatureChange(id) => temperature_change::TemperatureChangeStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::TemperatureChange(id, value)),
-            HomeStateId::TargetHeatingDemand(id) => heating::target_heating_demand::HeatingDemandStateProvider
+            HomeStateId::ThermostatSetPoint(id) => heating::heating_set_point::ThermostatSetPointStateProvider
                 .calculate_current(id, ctx)
-                .map(|value| HomeStateValue::TargetHeatingDemand(id, value)),
+                .map(|value| HomeStateValue::ThermostatSetPoint(id, value)),
             HomeStateId::HeatingPermitted(id) => heating::heating_permitted::HeatingPermittedStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::HeatingPermitted(id, value)),
             HomeStateId::HeatingRequired(id) => heating::heating_required::HeatingRequiredStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::HeatingRequired(id, value)),
-            HomeStateId::TargetHeatingAdjustment(id) => {
-                heating::target_heating_adjustment::TargetHeatingAdjustmentStateProvider
+            HomeStateId::ValveOpeningAdjustment(id) => {
+                heating::valve_opening_adjustment::ValveOpeningAdjustmentStateProvider
                     .calculate_current(id, ctx)
-                    .map(|value| HomeStateValue::TargetHeatingAdjustment(id, value))
+                    .map(|value| HomeStateValue::ValveOpeningAdjustment(id, value))
             }
         }
     }

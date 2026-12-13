@@ -31,6 +31,8 @@ An accessory implements `get_all_targets` and can override `export_state`, `expo
 
 The `Heizung aus` and `Heizung Auto` momentary switches each send the selected heating request to the living room, bedroom, `RoomOfRequirements`, kitchen, and bathroom zones. Each zone request is independent, so a partial update is possible. The switches reset to Off after a tap; they are action controls, not aggregate status. The five thermostat accessories continue to export each zone's mode. A heating Off override is ignored after about one hour by `TargetHeatingModeStateProvider` in `app/src/home_state/items/heating/target_heating_mode.rs`.
 
+Each thermostat exports the upper bound of `HeatingSetPoint::HeatingZone` as `TargetTemperature`. `TargetHeatingCoolingState` is Off for explicit Off, Heat for Manual, and Auto for scheduled modes. `CurrentHeatingCoolingState` follows `HeatingActive::HeatingZone` independently. Stopping a TRV therefore changes activity, not the zone target. Selecting Heat without a temperature reuses the last exported zone target, which during explicit Off is the automatic target. See [heating control](heating-control.md).
+
 Register instances in `config()` in `accessory/mod.rs`. There is no accessory enum or exhaustive per-accessory dispatch to extend. Follow a current accessory with the matching direction rather than copying a generic template.
 
 ## Trigger policies

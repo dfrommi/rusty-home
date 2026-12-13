@@ -13,7 +13,7 @@ use super::*;
 use crate::{
     command::{HeatingTargetState, SetHeating},
     core::{domain::Radiator, unit::Percent},
-    home_state::{HeatingMode, SetPoint, TargetHeatingDemand},
+    home_state::{HeatingMode, HeatingSetPoint, ValveOpening},
 };
 
 fn heating_command(
@@ -23,10 +23,10 @@ fn heating_command(
     active: bool,
 ) -> anyhow::Result<RuleResult> {
     let target_state = if active {
-        let demand = ctx.current(TargetHeatingDemand::ControlAndObserve(radiator))?;
+        let demand = ctx.current(ValveOpening::Target(radiator))?;
         if demand > Percent(0.0) {
             HeatingTargetState::Heat {
-                target_temperature: ctx.current(SetPoint::Target(radiator))?,
+                target_temperature: ctx.current(HeatingSetPoint::HeatingZone(radiator.heating_zone()))?,
                 demand,
             }
         } else {
@@ -42,8 +42,8 @@ fn heating_command(
         target_state,
     };
 
-    if let HeatingMode::Manual(_, trigger_id) = mode {
-        tracing::info!("Manual mode active; applying target heating demand");
+    if let HeatingMode::Manual(_, trigger_id) | HeatingMode::Off(trigger_id) = mode {
+        tracing::info!("Heating override active; applying target heating demand");
         Ok(RuleResult::ExecuteTrigger(command.into(), trigger_id))
     } else {
         tracing::info!("Applying target heating demand");

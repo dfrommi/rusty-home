@@ -27,6 +27,8 @@ pub enum HeatingMode {
 
     #[display("Manual[{}]", _0)]
     Manual(DegreeCelsius, UserTriggerId),
+    #[display("Off")]
+    Off(UserTriggerId),
 }
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, Id, EnumVariants)]
@@ -44,54 +46,66 @@ pub struct TargetHeatingModeStateProvider;
 
 impl DerivedStateProvider<TargetHeatingMode, HeatingMode> for TargetHeatingModeStateProvider {
     fn calculate_current(&self, id: TargetHeatingMode, ctx: &StateCalculationContext) -> Option<HeatingMode> {
-        let TargetHeatingMode::HeatingZone(heating_zone) = id;
-
-        let occupancy_item = match id {
-            TargetHeatingMode::HeatingZone(HeatingZone::LivingRoom) => Some(Occupancy::LivingRoomCouch),
-            TargetHeatingMode::HeatingZone(HeatingZone::RoomOfRequirements) => Some(Occupancy::RoomOfRequirementsDesk),
-            _ => None,
-        };
-
-        let occupancy_1h = occupancy_item
-            .and_then(|item| ctx.all_since(item, t!(1 hours ago)))
-            .unwrap_or(DataFrame::empty());
-
-        let ventilation_item = Ventilation::Room(heating_zone.room_with_window());
-
-        let result = calculate_heating_mode(
-            &id,
-            !ctx.get(Presence::AtHomeDennis)? & !ctx.get(Presence::AtHomeSabine)?,
-            ctx.get(ventilation_item)?,
-            occupancy_1h,
-            self.get_user_override(id, ctx),
-        );
-
-        //derive sleep mode from other rooms for kitchen and bathroom
-        if result == HeatingMode::EnergySaving
-            && (id == TargetHeatingMode::HeatingZone(HeatingZone::Kitchen)
-                || id == TargetHeatingMode::HeatingZone(HeatingZone::Bathroom))
-        {
-            let bedroom_sleep = ctx
-                .get(TargetHeatingMode::HeatingZone(HeatingZone::Bedroom))
-                .map(|mode| mode.value == HeatingMode::Sleep)
-                .unwrap_or(false);
-            let livingroom_sleep = ctx
-                .get(TargetHeatingMode::HeatingZone(HeatingZone::LivingRoom))
-                .map(|mode| mode.value == HeatingMode::Sleep)
-                .unwrap_or(false);
-            let room_of_requirements_sleep = ctx
-                .get(TargetHeatingMode::HeatingZone(HeatingZone::RoomOfRequirements))
-                .map(|mode| mode.value == HeatingMode::Sleep)
-                .unwrap_or(false);
-
-            if bedroom_sleep && livingroom_sleep && room_of_requirements_sleep {
-                tracing::trace!("Setting heating mode to Sleep as all other rooms are in Sleep mode");
-                return Some(HeatingMode::Sleep);
-            }
-        }
-
-        Some(result)
+        mode_for_zone(id, ctx, self.get_user_override(id, ctx))
     }
+}
+
+pub(super) fn automatic_mode(id: TargetHeatingMode, ctx: &StateCalculationContext) -> Option<HeatingMode> {
+    mode_for_zone(id, ctx, None)
+}
+
+fn mode_for_zone(
+    id: TargetHeatingMode,
+    ctx: &StateCalculationContext,
+    user_override: Option<UserHeatingOverride>,
+) -> Option<HeatingMode> {
+    let TargetHeatingMode::HeatingZone(heating_zone) = id;
+
+    let occupancy_item = match id {
+        TargetHeatingMode::HeatingZone(HeatingZone::LivingRoom) => Some(Occupancy::LivingRoomCouch),
+        TargetHeatingMode::HeatingZone(HeatingZone::RoomOfRequirements) => Some(Occupancy::RoomOfRequirementsDesk),
+        _ => None,
+    };
+
+    let occupancy_1h = occupancy_item
+        .and_then(|item| ctx.all_since(item, t!(1 hours ago)))
+        .unwrap_or(DataFrame::empty());
+
+    let ventilation_item = Ventilation::Room(heating_zone.room_with_window());
+
+    let result = calculate_heating_mode(
+        &id,
+        !ctx.get(Presence::AtHomeDennis)? & !ctx.get(Presence::AtHomeSabine)?,
+        ctx.get(ventilation_item)?,
+        occupancy_1h,
+        user_override,
+    );
+
+    //derive sleep mode from other rooms for kitchen and bathroom
+    if result == HeatingMode::EnergySaving
+        && (id == TargetHeatingMode::HeatingZone(HeatingZone::Kitchen)
+            || id == TargetHeatingMode::HeatingZone(HeatingZone::Bathroom))
+    {
+        let bedroom_sleep = ctx
+            .get(TargetHeatingMode::HeatingZone(HeatingZone::Bedroom))
+            .map(|mode| mode.value == HeatingMode::Sleep)
+            .unwrap_or(false);
+        let livingroom_sleep = ctx
+            .get(TargetHeatingMode::HeatingZone(HeatingZone::LivingRoom))
+            .map(|mode| mode.value == HeatingMode::Sleep)
+            .unwrap_or(false);
+        let room_of_requirements_sleep = ctx
+            .get(TargetHeatingMode::HeatingZone(HeatingZone::RoomOfRequirements))
+            .map(|mode| mode.value == HeatingMode::Sleep)
+            .unwrap_or(false);
+
+        if bedroom_sleep && livingroom_sleep && room_of_requirements_sleep {
+            tracing::trace!("Setting heating mode to Sleep as all other rooms are in Sleep mode");
+            return Some(HeatingMode::Sleep);
+        }
+    }
+
+    Some(result)
 }
 
 impl TargetHeatingModeStateProvider {
@@ -99,24 +113,18 @@ impl TargetHeatingModeStateProvider {
         let TargetHeatingMode::HeatingZone(zone) = id;
         let user_trigger = ctx.active_trigger(UserTriggerTarget::Heating(zone))?;
 
-        let target_temperature = match &user_trigger.trigger {
-            UserTrigger::Heating { request, .. } => match request {
-                HeatingRequest::Off => Some(DegreeCelsius(0.0)),
-                HeatingRequest::Heat(target_temperature) => Some(*target_temperature),
-                HeatingRequest::Auto => None,
-            },
-            _ => None,
+        let UserTrigger::Heating { request, .. } = &user_trigger.trigger else {
+            return None;
         };
-
-        if let Some(target_temperature) = target_temperature {
-            return Some(UserHeatingOverride {
-                timestamp: user_trigger.timestamp,
-                target_temperature,
-                trigger_id: user_trigger.id.clone(),
-            });
-        }
-
-        None
+        let mode = match request {
+            HeatingRequest::Off => HeatingMode::Off(user_trigger.id.clone()),
+            HeatingRequest::Heat(target) => HeatingMode::Manual(*target, user_trigger.id.clone()),
+            HeatingRequest::Auto => return None,
+        };
+        Some(UserHeatingOverride {
+            timestamp: user_trigger.timestamp,
+            mode,
+        })
     }
 }
 
@@ -128,7 +136,7 @@ fn calculate_heating_mode(
     user_override: Option<UserHeatingOverride>,
 ) -> HeatingMode {
     //away and no later override
-    if away.value && user_override.clone().is_none_or(|o| o.timestamp < away.timestamp) {
+    if away.value && user_override.as_ref().is_none_or(|o| o.timestamp < away.timestamp) {
         tracing::trace!("Heating in away mode as nobody is at home");
         return HeatingMode::Away;
     }
@@ -140,11 +148,8 @@ fn calculate_heating_mode(
                 user_override.timestamp.elapsed().as_minutes()
             );
         } else {
-            tracing::trace!(
-                "Heating in manual mode as user override is active to {}°C",
-                user_override.target_temperature.0
-            );
-            return HeatingMode::Manual(user_override.target_temperature, user_override.trigger_id);
+            tracing::trace!(mode = %user_override.mode, "Heating override active");
+            return user_override.mode;
         }
     }
 
@@ -204,8 +209,7 @@ fn calculate_heating_mode(
 #[derive(Debug, Clone)]
 struct UserHeatingOverride {
     timestamp: DateTime,
-    target_temperature: DegreeCelsius,
-    trigger_id: UserTriggerId,
+    mode: HeatingMode,
 }
 
 #[cfg(test)]
@@ -218,8 +222,10 @@ mod tests {
             .eval_timeshifted(async {
                 let zone = TargetHeatingMode::HeatingZone(HeatingZone::LivingRoom);
                 for requested in [t!(20 minutes ago), t!(1 minutes ago)] {
-                    for target in [DegreeCelsius(0.0), DegreeCelsius(21.0)] {
-                        let trigger_id = UserTriggerId::from(1_i64);
+                    for mode in [
+                        HeatingMode::Off(1_i64.into()),
+                        HeatingMode::Manual(DegreeCelsius(21.0), 1_i64.into()),
+                    ] {
                         let result = calculate_heating_mode(
                             &zone,
                             DataPoint::new(false, t!(1 hours ago)),
@@ -227,11 +233,10 @@ mod tests {
                             DataFrame::empty(),
                             Some(UserHeatingOverride {
                                 timestamp: requested,
-                                target_temperature: target,
-                                trigger_id: trigger_id.clone(),
+                                mode: mode.clone(),
                             }),
                         );
-                        assert_eq!(result, HeatingMode::Manual(target, trigger_id));
+                        assert_eq!(result, mode);
                     }
                 }
             })
@@ -263,8 +268,7 @@ mod tests {
                         occupancy,
                         Some(UserHeatingOverride {
                             timestamp: t!(61 minutes ago),
-                            target_temperature: DegreeCelsius(21.0),
-                            trigger_id: UserTriggerId::from(1_i64),
+                            mode: HeatingMode::Manual(DegreeCelsius(21.0), 1_i64.into()),
                         }),
                     ),
                     HeatingMode::Comfort,

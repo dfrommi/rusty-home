@@ -36,13 +36,14 @@ fn from_f64_value(id: DeviceStateId, value: f64) -> DeviceStateValue {
         DeviceStateId::Presence(id) => DeviceStateValue::Presence(id, bool_of(value)),
         DeviceStateId::CurrentPowerUsage(id) => DeviceStateValue::CurrentPowerUsage(id, value.into()),
         DeviceStateId::FanActivity(id) => DeviceStateValue::FanActivity(id, value.into()),
-        DeviceStateId::HeatingDemand(id) => DeviceStateValue::HeatingDemand(id, value.into()),
-        DeviceStateId::HeatingDemandLimit(id) => DeviceStateValue::HeatingDemandLimit(id, value.into()),
-        DeviceStateId::HeatingEnabled(id) => DeviceStateValue::HeatingEnabled(id, bool_of(value)),
+        DeviceStateId::EffectiveValveOpening(id) => DeviceStateValue::EffectiveValveOpening(id, value.into()),
+        DeviceStateId::ValveOpeningLimit(id) => DeviceStateValue::ValveOpeningLimit(id, value.into()),
+        DeviceStateId::ThermostatHeating(id) => DeviceStateValue::ThermostatHeating(id, bool_of(value)),
+        DeviceStateId::ThermostatInHeatMode(id) => DeviceStateValue::ThermostatInHeatMode(id, bool_of(value)),
         DeviceStateId::IsRunning(id) => DeviceStateValue::IsRunning(id, bool_of(value)),
         DeviceStateId::LightLevel(id) => DeviceStateValue::LightLevel(id, value.into()),
         DeviceStateId::RelativeHumidity(id) => DeviceStateValue::RelativeHumidity(id, value.into()),
-        DeviceStateId::SetPoint(id) => DeviceStateValue::SetPoint(id, value.into()),
+        DeviceStateId::HeatingSetPoint(id) => DeviceStateValue::HeatingSetPoint(id, value.into()),
         DeviceStateId::Temperature(id) => DeviceStateValue::Temperature(id, value.into()),
         DeviceStateId::TotalEnergyConsumption(id) => DeviceStateValue::TotalEnergyConsumption(id, value.into()),
         DeviceStateId::TotalRadiatorConsumption(id) => DeviceStateValue::TotalRadiatorConsumption(id, value.into()),
@@ -320,15 +321,36 @@ mod tests {
     }
 
     #[test]
-    fn heating_enabled_feedback_round_trips_for_each_radiator() -> anyhow::Result<()> {
-        use crate::{core::domain::Radiator, device_state::HeatingEnabled};
+    fn heating_tag_migration_preserves_history_and_rejects_split_tags() -> anyhow::Result<()> {
+        use crate::{core::domain::Radiator, device_state::HeatingSetPoint};
+        let migration = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/rename_heating_states.sql"));
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(super::SCHEMA)?;
+        connection.execute_batch("INSERT INTO device_state_tag VALUES (1, 'set_point', 'bedroom_lower'), (2, 'heating_set_point', 'lower::bedroom');
+            INSERT INTO device_state VALUES (1, 1, 18.5, 1000000);")?;
+        assert!(connection.execute_batch(migration).is_err());
+        assert!(connection.is_autocommit());
+        connection.execute("DELETE FROM device_state_tag WHERE id = 2", [])?;
+        connection.execute_batch(migration)?;
+        connection.execute_batch(migration)?;
+        let repository = SQLiteDeviceStateRepository::new(&connection)?;
+        let id = HeatingSetPoint::Lower(Radiator::Bedroom);
+        let saved = repository.get_latest_for_device(&connection, &id.into())?.unwrap();
+        assert_eq!(saved.value, DeviceStateValue::HeatingSetPoint(id, DegreeCelsius(18.5)));
+        assert_eq!(saved.timestamp.unix_micros(), 1000000);
+        Ok(())
+    }
+
+    #[test]
+    fn thermostat_heat_mode_feedback_round_trips_for_each_radiator() -> anyhow::Result<()> {
+        use crate::{core::domain::Radiator, device_state::ThermostatInHeatMode};
 
         let connection = Connection::open_in_memory()?;
         let repository = SQLiteDeviceStateRepository::new(&connection)?;
         for radiator in Radiator::variants() {
-            let id = HeatingEnabled::Radiator(*radiator);
+            let id = ThermostatInHeatMode::Radiator(*radiator);
             for (enabled, timestamp) in [(false, t!(1 minutes ago)), (true, t!(now))] {
-                let value = DeviceStateValue::HeatingEnabled(id, enabled);
+                let value = DeviceStateValue::ThermostatInHeatMode(id, enabled);
                 repository.save(&connection, DataPoint::new(value.clone(), timestamp))?;
                 let latest = repository.get_latest_for_device(&connection, &id.into())?;
                 assert_eq!(latest.map(|dp| dp.value), Some(value));

@@ -36,19 +36,14 @@ impl super::MetricsAdapter<DataPoint<HomeStateValue>> for HomeMetricsAdapter {
             HomeStateValue::Ventilation(_, v) => default_with(v.into()),
             HomeStateValue::EnergySaving(_, v) => default_with(v.into()),
             HomeStateValue::FanActivity(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::HeatingDemand(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::HeatingPermitted(_, v)
-            | HomeStateValue::HeatingRequired(_, v)
-            | HomeStateValue::HeatingEnabled(_, v) => default_with(v.into()),
-            HomeStateValue::HeatingDemandLimit(_, v) => vec![Metric {
-                id: metric_id(&home_state_id, "max", vec![]),
-                timestamp,
-                value: f64::from(&v),
-            }],
+            HomeStateValue::ValveOpening(_, v) => default_with(f64::from(&v)),
+            HomeStateValue::HeatingActive(_, v)
+            | HomeStateValue::HeatingPermitted(_, v)
+            | HomeStateValue::HeatingRequired(_, v) => default_with(v.into()),
             HomeStateValue::PowerAvailable(_, v) => default_with(v.into()),
             HomeStateValue::Presence(_, v) => default_with(v.into()),
             HomeStateValue::RelativeHumidity(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::SetPoint(_, v) => {
+            HomeStateValue::ThermostatSetPoint(_, v) | HomeStateValue::HeatingSetPoint(_, v) => {
                 vec![
                     Metric {
                         id: metric_id(&home_state_id, "min", vec![]),
@@ -76,8 +71,8 @@ impl super::MetricsAdapter<DataPoint<HomeStateValue>> for HomeMetricsAdapter {
                 value: f64::from(v.per(duration)),
             })
             .collect(),
-            HomeStateValue::TargetHeatingDemand(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::TargetHeatingAdjustment(_, v) => {
+
+            HomeStateValue::ValveOpeningAdjustment(_, v) => {
                 use crate::home_state::AdjustmentDirection::*;
                 let value = match v {
                     MustIncrease => 2.0,
@@ -98,6 +93,7 @@ impl super::MetricsAdapter<DataPoint<HomeStateValue>> for HomeMetricsAdapter {
                     ("sleep", v == HeatingMode::Sleep),
                     ("away", v == HeatingMode::Away),
                     ("manual", matches!(v, HeatingMode::Manual(_, _))),
+                    ("off", matches!(v, HeatingMode::Off(_))),
                 ];
 
                 modes_and_values
@@ -146,20 +142,26 @@ mod tests {
     use super::*;
     use crate::{
         core::{domain::Radiator, unit::Percent},
-        home_state::HeatingDemandLimit,
+        home_state::ValveOpening,
         observability::adapter::MetricsAdapter,
     };
 
     #[test]
-    fn current_opening_keeps_its_existing_max_metric_without_a_min_metric() {
+    fn configured_opening_has_its_own_valve_opening_item() {
         let dp = DataPoint::new(
-            HomeStateValue::HeatingDemandLimit(HeatingDemandLimit::Current(Radiator::Bedroom), Percent(35.0)),
+            HomeStateValue::ValveOpening(ValveOpening::Configured(Radiator::Bedroom), Percent(35.0)),
             t!(now),
         );
         let metrics = HomeMetricsAdapter.to_metrics(dp.clone());
 
         assert_eq!(metrics.len(), 1);
-        assert_eq!(metrics[0].id.name, "heating_demand_limit_max");
+        assert_eq!(metrics[0].id.name, "valve_opening");
+        assert!(
+            metrics[0]
+                .id
+                .labels
+                .contains(&MetricLabel::Variant("configured::bedroom".into()))
+        );
         assert_eq!(metrics[0].value, 35.0);
         assert_eq!(metrics[0].timestamp, dp.timestamp);
     }

@@ -12,7 +12,7 @@ Confirm protocols and physical IDs; adapter state mappings are not evidence of a
 
 ## State classification and execution guards
 
-`CommandBehavior::command_state` classifies the requested effect against the snapshot:
+`CommandDispatcher::command_state` checks `SetHeating` against the latest thermostat ACL report. An idle TRV is not necessarily switched off. The snapshot-only method returns an error for heating. For other commands, `CommandBehavior::command_state` classifies the requested effect against the snapshot:
 
 | State | Execution behavior |
 | --- | --- |

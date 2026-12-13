@@ -1,7 +1,7 @@
 use r#macro::{EnumVariants, Id};
 use serde::{Deserialize, Serialize};
 
-use crate::home_state::{HeatingDemand, Temperature};
+use crate::home_state::{Temperature, ValveOpening};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Id, EnumVariants, derive_more::Display)]
 #[allow(clippy::enum_variant_names)]
@@ -124,7 +124,7 @@ impl Radiator {
         self.heating_zone().room_temperature()
     }
 
-    pub fn current_heating_demand(&self) -> HeatingDemand {
-        HeatingDemand::Radiator(*self)
+    pub fn effective_valve_opening(&self) -> ValveOpening {
+        ValveOpening::Effective(*self)
     }
 }

@@ -1,7 +1,7 @@
 use crate::{
     core::{domain::Radiator, range::Range, unit::DegreeCelsius},
     home_state::{
-        AdjustmentDirection, SetPoint, TargetHeatingAdjustment,
+        AdjustmentDirection, HeatingMode, HeatingSetPoint, TargetHeatingMode, ValveOpeningAdjustment,
         calc::{DerivedStateProvider, StateCalculationContext},
     },
 };
@@ -17,15 +17,20 @@ pub struct HeatingPermittedStateProvider;
 impl DerivedStateProvider<HeatingPermitted, bool> for HeatingPermittedStateProvider {
     fn calculate_current(&self, id: HeatingPermitted, ctx: &StateCalculationContext) -> Option<bool> {
         let HeatingPermitted::Radiator(radiator) = id;
-        let target = ctx.get(SetPoint::Target(radiator))?.value;
+        let zone = radiator.heating_zone();
+        if matches!(ctx.get(TargetHeatingMode::HeatingZone(zone))?.value, HeatingMode::Off(_)) {
+            return Some(false);
+        }
+        let target = ctx.get(HeatingSetPoint::HeatingZone(zone))?.value;
         if target.contains(&DegreeCelsius(0.0)) {
             tracing::debug!(%radiator, %target, "Heating disabled by target range for {radiator}");
             return Some(false);
         }
-        let zone = radiator.heating_zone();
         let current = ctx.get(zone.room_temperature())?.value;
 
-        let adjustment = ctx.get(TargetHeatingAdjustment::Radiator(radiator)).map(|v| v.value);
+        let adjustment = ctx
+            .get(ValveOpeningAdjustment::RadiatorTemperature(radiator))
+            .map(|v| v.value);
         let permitted = heating_permitted(&target, current, adjustment.clone());
         tracing::debug!(%radiator, %target, %current, ?adjustment, ?permitted,
             "Heating permitted for {radiator}: {permitted:?}");
@@ -55,7 +60,7 @@ mod tests {
     fn room_forecast_is_not_required_for_permission() {
         let band = Range::new(C(20.0), C(21.0));
         // The forecast is deliberately not an input to permission. It remains an input
-        // to TargetHeatingAdjustment::SetpointIn15Minutes for non-blocking demand tuning.
+        // to ValveOpeningAdjustment::SetpointIn15Minutes for non-blocking demand tuning.
         assert_eq!(heating_permitted(&band, C(20.1), Some(Hold)), Some(true));
     }
 

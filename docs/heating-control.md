@@ -30,7 +30,13 @@ On entry to Comfort, each new Manual trigger (even at the same setpoint), and Sl
 
 `InitializeHeating` compares its [last activation](commands-and-automation.md) with the zone’s deduplicated `TargetHeatingMode` timestamp. The two living-room radiators share that timestamp but initialize independently. Restart clears activation history, so an existing mode can initialize again. There is no confirmation period or retry if the TRV still reports idle on the next evaluation.
 
-Each cycle starts at the radiator’s barely-warm estimate, limited by the radiator minimum and mode maximum. The previous cycle’s opening and adjustment timer do not delay a start. Once the device reports a changed opening, the normal observation interval applies. Leaving `Hold` alone does not shorten that interval. Stop decisions bypass it.
+After ventilation ends, the pause lasts 5 minutes in Comfort and 20 minutes in other modes. An active manual request bypasses this delay. During ventilation it must be newer than the ventilation start. After the delay, normal cycle control resumes. The pause does not read valve recommendations or activity. An old increase cannot extend the pause or start a cycle.
+
+Each cycle starts at the radiator’s barely-warm estimate, limited by the radiator minimum and mode maximum. A start needs neither the previous configured opening nor adjustment history. If the combined recommendation is missing, the current surface recommendation still enforces cooldown. An active cycle needs the configured opening, not a barely-warm estimate. Once the device reports a changed opening, the normal observation interval applies. Leaving `Hold` alone does not shorten that interval. Stop decisions bypass it.
+
+The current surface recommendation uses measured temperatures, not a surface gradient. The 15-minute surface forecast is diagnostic only. The room forecast can suggest an opening step or cancel a soft recommendation. It cannot force a step or a stop. See `app/src/home_state/items/heating/valve_opening_adjustment.rs` for the priority rules.
+
+To investigate a decision, check `reason` in the cycle, opening and automation trace events. The barely-warm estimate logs `source=observed` with the selected sample age and temperature change, or `source=fallback` when no sample qualifies. These are debug events, not new home-state series. See [observability](observability.md) for export filters.
 
 ## Why control is difficult
 

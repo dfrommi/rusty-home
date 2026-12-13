@@ -30,6 +30,7 @@ impl Rule for InitializeHeating {
             return Ok(RuleResult::Skip);
         }
         let permitted = ctx.current(HeatingPermitted::Radiator(radiator))?;
+        tracing::debug!(%radiator, reason="initialization", permitted, "Applying first cycle decision");
         super::heating_command(ctx, radiator, mode.value, permitted)
     }
 }

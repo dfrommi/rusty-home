@@ -10,7 +10,7 @@ use crate::home_state::{
     calc::{DerivedStateProvider, StateCalculationContext},
 };
 
-use super::setpoint_for_mode;
+use crate::t;
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, EnumVariants, Id)]
 pub enum HeatingSetPoint {
@@ -58,4 +58,47 @@ impl DerivedStateProvider<ThermostatSetPoint, Range<DegreeCelsius>> for Thermost
             (None, None) => None,
         }
     }
+}
+
+fn setpoint_for_mode(zone: HeatingZone, mode: &HeatingMode) -> Option<Range<DegreeCelsius>> {
+    use HeatingMode::*;
+    use HeatingZone::*;
+
+    //TODO make more elaborate, detect need for heat better
+    let now = t!(now);
+    let is_warmish_outside = (3..=9).contains(&now.month()) && (now.time().is_between(t!(7:00), t!(21:00)));
+
+    let t = match (zone, mode) {
+        (_, Off(_)) => return None,
+        (_, Manual(t, _)) => t.0,
+
+        (_, _) if is_warmish_outside => 15.0,
+        (LivingRoom, Away) => 17.0,
+        (LivingRoom, Sleep) => 18.5,
+        (LivingRoom, EnergySaving) => 19.0,
+        (LivingRoom, Comfort) => 20.0,
+        (RoomOfRequirements, Away) => 16.0,
+        (RoomOfRequirements, Sleep) => 17.0,
+        (RoomOfRequirements, EnergySaving) => 18.0,
+        (RoomOfRequirements, Comfort) => 19.0,
+        (Bedroom, Away) => 16.5,
+        (Bedroom, Sleep) => 18.0,
+        (Bedroom, EnergySaving) => 17.5,
+        (Bedroom, Comfort) => 19.0,
+        (Kitchen, Away) => 16.0,
+        (Kitchen, Sleep) => 16.5,
+        (Kitchen, EnergySaving) => 17.0,
+        (Kitchen, Comfort) => 18.0,
+        (Bathroom, _) => 15.0,
+    };
+
+    //range: 0.2 - 1.0 with 0.2 increments
+    let offset = match (zone, mode) {
+        (_, Off(_)) => return None,
+        (Bedroom, Sleep) => 0.8,
+        (_, Comfort) | (_, Manual(_, _)) => 0.4,
+        (_, EnergySaving) | (_, Sleep) | (_, Away) => 1.0,
+    };
+
+    Some(Range::new(DegreeCelsius(t), DegreeCelsius(t - offset)))
 }

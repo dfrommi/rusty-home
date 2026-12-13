@@ -1,6 +1,6 @@
 use crate::{
-    acl::thermostat::{ThermostatClient, ThermostatTarget},
-    command::{HeatingTargetState, SetHeating},
+    acl::thermostat::{ThermostatClient, ThermostatTarget, ThermostatUpdate},
+    command::{CommandExecutionResult, HeatingTargetState, SetHeating},
 };
 
 pub struct ThermostatCommandExecutor {
@@ -18,8 +18,15 @@ impl ThermostatCommandExecutor {
             .await
     }
 
-    pub async fn set_heating(&self, command: &SetHeating) -> anyhow::Result<()> {
-        self.client.set_target(command.device, thermostat_target(command)).await
+    pub async fn set_heating(&self, command: &SetHeating) -> anyhow::Result<CommandExecutionResult> {
+        let update = self
+            .client
+            .set_target(command.device, thermostat_target(command))
+            .await?;
+        Ok(match update {
+            ThermostatUpdate::Sent => CommandExecutionResult::Executed,
+            ThermostatUpdate::AlreadyReflected => CommandExecutionResult::AlreadyReflected,
+        })
     }
 }
 

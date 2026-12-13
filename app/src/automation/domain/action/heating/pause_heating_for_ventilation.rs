@@ -1,12 +1,10 @@
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use r#macro::Id;
 
 use crate::{
     command::{Command, HeatingTargetState, SetHeating},
     core::{domain::Radiator, time::DateTime, timeseries::DataPoint},
-    home_state::{
-        AdjustmentDirection, HeatingActive, HeatingMode, TargetHeatingMode, ValveOpeningAdjustment, Ventilation,
-    },
+    home_state::{HeatingMode, TargetHeatingMode, Ventilation},
     t,
     trigger::UserTriggerTarget,
 };
@@ -46,56 +44,39 @@ impl SimpleRule for PauseHeatingForVentilation {
             _ => None,
         };
 
-        // Control inputs may be missing while ventilating; they must not prevent the pause.
-        let adjustment = ctx.current_dp(ValveOpeningAdjustment::Combined(self.radiator)).ok();
-        let is_heating = ctx.current(HeatingActive::Radiator(self.radiator)).unwrap_or(false);
-
-        should_pause(&ventilation, target_mode, manual_request_ts, adjustment, is_heating)
+        Ok(should_pause(&ventilation, target_mode, manual_request_ts))
     }
 }
 
-fn should_pause(
-    ventilation: &DataPoint<bool>,
-    target_mode: HeatingMode,
-    manual_request_ts: Option<DateTime>,
-    adjustment: Option<DataPoint<AdjustmentDirection>>,
-    is_heating: bool,
-) -> Result<bool> {
+fn should_pause(ventilation: &DataPoint<bool>, target_mode: HeatingMode, manual_request_ts: Option<DateTime>) -> bool {
     if manual_request_ts.is_some_and(|timestamp| !ventilation.value || timestamp > ventilation.timestamp) {
-        tracing::info!("Manual request started after ventilation; allowing normal heating control");
-        return Ok(false);
+        tracing::info!("Manual request bypasses ventilation pause; allowing normal heating control");
+        return false;
     }
 
     if ventilation.value {
-        tracing::info!("Ventilation is active; pausing heating");
-        return Ok(true);
+        tracing::info!(reason = "ventilation", "Ventilation is active; pausing heating");
+        return true;
     }
 
-    let (delay, delay_minutes) = match target_mode {
-        HeatingMode::Comfort => (t!(5 minutes), 5),
-        _ => (t!(20 minutes), 20),
+    let delay = match target_mode {
+        HeatingMode::Comfort => t!(5 minutes),
+        _ => t!(20 minutes),
     };
 
     if ventilation.timestamp.elapsed() < delay {
-        tracing::info!("Ventilation ended less than {delay_minutes} minutes ago; keeping heating paused");
-        return Ok(true);
-    }
-
-    let adjustment = adjustment.ok_or_else(|| anyhow!("Heating adjustment not found after ventilation"))?;
-    if !is_heating && adjustment.value > AdjustmentDirection::Hold && adjustment.timestamp < ventilation.timestamp {
-        tracing::info!("Idle radiator still has a pre-ventilation increase request; keeping heating paused");
-        return Ok(true);
+        tracing::info!(%delay, reason="post_ventilation", "Waiting after ventilation");
+        return true;
     }
 
     tracing::info!("Post-ventilation pause finished; allowing normal heating control");
-    Ok(false)
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{core::unit::DegreeCelsius, trigger::UserTriggerId};
-    use AdjustmentDirection::*;
 
     fn completed_ventilation(finished: DateTime) -> DataPoint<bool> {
         DataPoint::new(false, finished)
@@ -118,10 +99,7 @@ mod tests {
                     (Some(started), true),
                     (Some(started + t!(1 seconds)), false),
                 ] {
-                    assert_eq!(
-                        should_pause(&ventilation, manual_mode(), manual_request, None, false).ok(),
-                        Some(expected_pause)
-                    );
+                    assert_eq!(should_pause(&ventilation, manual_mode(), manual_request), expected_pause);
                 }
             })
             .await;
@@ -134,10 +112,7 @@ mod tests {
                 let finished = t!(1 minutes ago);
                 let ventilation = completed_ventilation(finished);
                 for requested in [t!(30 minutes ago), finished - t!(5 minutes), finished, t!(now)] {
-                    assert_eq!(
-                        should_pause(&ventilation, manual_mode(), Some(requested), None, false).ok(),
-                        Some(false)
-                    );
+                    assert!(!should_pause(&ventilation, manual_mode(), Some(requested)));
                 }
             })
             .await;
@@ -148,14 +123,8 @@ mod tests {
         DateTime::from_static_iso("2026-01-01T12:00:00Z")
             .eval_timeshifted(async {
                 let ventilation = DataPoint::new(true, t!(5 minutes ago));
-                assert_eq!(
-                    should_pause(&ventilation, manual_mode(), Some(t!(25 minutes ago)), None, false).ok(),
-                    Some(true)
-                );
-                assert_eq!(
-                    should_pause(&ventilation, manual_mode(), Some(t!(1 minutes ago)), None, false).ok(),
-                    Some(false)
-                );
+                assert!(should_pause(&ventilation, manual_mode(), Some(t!(25 minutes ago))));
+                assert!(!should_pause(&ventilation, manual_mode(), Some(t!(1 minutes ago))));
             })
             .await;
     }
@@ -174,63 +143,13 @@ mod tests {
                         (delay + t!(1 minutes), false),
                     ] {
                         let finished = t!(now) - elapsed.clone();
-                        let adjustment = Some(DataPoint::new(Hold, finished));
+
                         assert_eq!(
-                            should_pause(&completed_ventilation(finished), mode.clone(), None, adjustment, false).ok(),
-                            Some(expected_pause),
+                            should_pause(&completed_ventilation(finished), mode.clone(), None),
+                            expected_pause,
                             "mode {mode}, elapsed {elapsed:?}"
                         );
                     }
-                }
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn retained_pre_ventilation_increases_cannot_restart_an_idle_radiator() {
-        DateTime::from_static_iso("2026-01-01T12:00:00Z")
-            .eval_timeshifted(async {
-                let finished = t!(10 minutes ago);
-                let ventilation = completed_ventilation(finished);
-                for direction in [MustIncrease, ShouldIncrease] {
-                    let old_request = Some(DataPoint::new(direction, t!(30 minutes ago)));
-                    assert_eq!(
-                        should_pause(&ventilation, HeatingMode::Comfort, None, old_request.clone(), false).ok(),
-                        Some(true)
-                    );
-                    assert_eq!(
-                        should_pause(&ventilation, HeatingMode::Comfort, None, old_request.clone(), true).ok(),
-                        Some(false)
-                    );
-                    assert_eq!(
-                        should_pause(&ventilation, HeatingMode::Comfort, Some(t!(15 minutes ago)), old_request, false)
-                            .ok(),
-                        Some(false)
-                    );
-                }
-                for direction in [MustOff, MustDecrease, ShouldDecrease, Hold] {
-                    let adjustment = Some(DataPoint::new(direction, t!(30 minutes ago)));
-                    assert_eq!(
-                        should_pause(&ventilation, HeatingMode::Comfort, None, adjustment, false).ok(),
-                        Some(false)
-                    );
-                }
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn increases_from_the_closing_time_or_later_release_the_pause() {
-        DateTime::from_static_iso("2026-01-01T12:00:00Z")
-            .eval_timeshifted(async {
-                let finished = t!(10 minutes ago);
-                let ventilation = completed_ventilation(finished);
-                for requested in [finished, t!(1 minutes ago)] {
-                    let adjustment = Some(DataPoint::new(MustIncrease, requested));
-                    assert_eq!(
-                        should_pause(&ventilation, HeatingMode::Comfort, None, adjustment, false).ok(),
-                        Some(false)
-                    );
                 }
             })
             .await;
@@ -241,50 +160,7 @@ mod tests {
         DateTime::from_static_iso("2026-01-01T12:00:00Z")
             .eval_timeshifted(async {
                 let ventilation = DataPoint::new(false, t!(now));
-                assert_eq!(
-                    should_pause(&ventilation, HeatingMode::Comfort, None, None, false).ok(),
-                    Some(true)
-                );
-            })
-            .await;
-    }
-
-    #[tokio::test]
-    async fn control_data_is_only_required_after_the_mode_specific_pause() {
-        DateTime::from_static_iso("2026-01-01T12:00:00Z")
-            .eval_timeshifted(async {
-                assert_eq!(
-                    should_pause(
-                        &completed_ventilation(t!(1 minutes ago)),
-                        HeatingMode::Comfort,
-                        None,
-                        None,
-                        false
-                    )
-                    .ok(),
-                    Some(true)
-                );
-                assert!(
-                    should_pause(
-                        &completed_ventilation(t!(10 minutes ago)),
-                        HeatingMode::Comfort,
-                        None,
-                        None,
-                        false
-                    )
-                    .is_err()
-                );
-                assert_eq!(
-                    should_pause(
-                        &completed_ventilation(t!(10 minutes ago)),
-                        HeatingMode::EnergySaving,
-                        None,
-                        None,
-                        false
-                    )
-                    .ok(),
-                    Some(true)
-                );
+                assert!(should_pause(&ventilation, HeatingMode::Comfort, None));
             })
             .await;
     }

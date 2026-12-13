@@ -11,8 +11,8 @@ use crate::{
         unit::{DegreeCelsius, Percent},
     },
     home_state::{
-        AdjustmentDirection, HeatingMode, HeatingPermitted, HeatingRequired, HeatingSetPoint, HomeStateId,
-        HomeStateValue, StateCalculationResult, TargetHeatingMode, ValveOpening, ValveOpeningAdjustment, Ventilation,
+        HeatingMode, HeatingPermitted, HeatingRequired, HeatingSetPoint, HomeStateId, HomeStateValue,
+        StateCalculationResult, TargetHeatingMode, ValveOpening, Ventilation,
     },
     t,
 };
@@ -50,10 +50,6 @@ impl HeatingRun {
                 self.ventilating,
             ),
             HomeStateValue::TargetHeatingMode(TargetHeatingMode::from_radiator(radiator), self.mode.clone()),
-            HomeStateValue::ValveOpeningAdjustment(
-                ValveOpeningAdjustment::Combined(radiator),
-                AdjustmentDirection::Hold,
-            ),
             HomeStateValue::HeatingPermitted(HeatingPermitted::Radiator(radiator), self.permitted),
             HomeStateValue::HeatingRequired(HeatingRequired::Radiator(radiator), false),
             HomeStateValue::HeatingSetPoint(

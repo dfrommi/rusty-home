@@ -20,14 +20,14 @@ fn heating_command(
     ctx: &RuleEvaluationContext,
     radiator: Radiator,
     mode: HeatingMode,
-    active: bool,
+    request_heat: bool,
 ) -> anyhow::Result<RuleResult> {
-    let target_state = if active {
-        let demand = ctx.current(ValveOpening::Target(radiator))?;
-        if demand > Percent(0.0) {
+    let target_state = if request_heat {
+        let opening = ctx.current(ValveOpening::Target(radiator))?;
+        if opening > Percent(0.0) {
             HeatingTargetState::Heat {
                 target_temperature: ctx.current(HeatingSetPoint::HeatingZone(radiator.heating_zone()))?,
-                demand,
+                demand: opening,
             }
         } else {
             HeatingTargetState::Off
@@ -36,7 +36,7 @@ fn heating_command(
         HeatingTargetState::Off
     };
 
-    tracing::debug!(%radiator, ?mode, ?target_state, "Heating target for {radiator}: {target_state:?}");
+    tracing::debug!(%radiator, ?mode, request_heat, %target_state, "Selected heating target");
     let command = SetHeating {
         device: radiator,
         target_state,

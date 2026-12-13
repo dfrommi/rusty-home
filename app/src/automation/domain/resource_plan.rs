@@ -84,72 +84,12 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             ],
         ),
         // --- Heating devices (one per radiator) ---
-        (
-            SetHeatingTarget {
-                device: Radiator::LivingRoomBig,
-            }
-            .into(),
-            vec![
-                PauseHeatingForVentilation::new(Radiator::LivingRoomBig).into(),
-                InitializeHeating::OnModeChange(Radiator::LivingRoomBig).into(),
-                FollowTargetHeatingDemand::new(Radiator::LivingRoomBig).into(),
-            ],
-        ),
-        (
-            SetHeatingTarget {
-                device: Radiator::LivingRoomSmall,
-            }
-            .into(),
-            vec![
-                PauseHeatingForVentilation::new(Radiator::LivingRoomSmall).into(),
-                InitializeHeating::OnModeChange(Radiator::LivingRoomSmall).into(),
-                FollowTargetHeatingDemand::new(Radiator::LivingRoomSmall).into(),
-            ],
-        ),
-        (
-            SetHeatingTarget {
-                device: Radiator::Bedroom,
-            }
-            .into(),
-            vec![
-                PauseHeatingForVentilation::new(Radiator::Bedroom).into(),
-                InitializeHeating::OnModeChange(Radiator::Bedroom).into(),
-                FollowTargetHeatingDemand::new(Radiator::Bedroom).into(),
-            ],
-        ),
-        (
-            SetHeatingTarget {
-                device: Radiator::Kitchen,
-            }
-            .into(),
-            vec![
-                PauseHeatingForVentilation::new(Radiator::Kitchen).into(),
-                InitializeHeating::OnModeChange(Radiator::Kitchen).into(),
-                FollowTargetHeatingDemand::new(Radiator::Kitchen).into(),
-            ],
-        ),
-        (
-            SetHeatingTarget {
-                device: Radiator::RoomOfRequirements,
-            }
-            .into(),
-            vec![
-                PauseHeatingForVentilation::new(Radiator::RoomOfRequirements).into(),
-                InitializeHeating::OnModeChange(Radiator::RoomOfRequirements).into(),
-                FollowTargetHeatingDemand::new(Radiator::RoomOfRequirements).into(),
-            ],
-        ),
-        (
-            SetHeatingTarget {
-                device: Radiator::Bathroom,
-            }
-            .into(),
-            vec![
-                PauseHeatingForVentilation::new(Radiator::Bathroom).into(),
-                InitializeHeating::OnModeChange(Radiator::Bathroom).into(),
-                FollowTargetHeatingDemand::new(Radiator::Bathroom).into(),
-            ],
-        ),
+        heating_plan(Radiator::LivingRoomBig),
+        heating_plan(Radiator::LivingRoomSmall),
+        heating_plan(Radiator::Bedroom),
+        heating_plan(Radiator::Kitchen),
+        heating_plan(Radiator::RoomOfRequirements),
+        heating_plan(Radiator::Bathroom),
         // --- Energy saving ---
         (
             SetEnergySavingTarget {
@@ -195,6 +135,17 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
     }
 
     plan
+}
+
+fn heating_plan(radiator: Radiator) -> (CommandTarget, Vec<HomeAction>) {
+    (
+        SetHeatingTarget { device: radiator }.into(),
+        vec![
+            PauseHeatingForVentilation::new(radiator).into(),
+            InitializeHeating::OnModeChange(radiator).into(),
+            FollowTargetHeatingDemand::new(radiator).into(),
+        ],
+    )
 }
 
 #[cfg(test)]

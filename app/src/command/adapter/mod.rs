@@ -1,7 +1,7 @@
 use crate::{
     command::{
-        BuzzDoor, Command, CommandState, ControlFan, EnergySavingDevice, Fan, Lock, NotificationLight, PowerToggle,
-        PushNotify, PushRecipient, SetEnergySaving, SetLightNotification, SetPower,
+        BuzzDoor, Command, CommandExecutionResult, CommandState, ControlFan, EnergySavingDevice, Fan, Lock,
+        NotificationLight, PowerToggle, PushNotify, PushRecipient, SetEnergySaving, SetLightNotification, SetPower,
     },
     home_state::StateSnapshot,
 };
@@ -59,7 +59,7 @@ impl CommandDispatcher {
             _ => command.command_state(snapshot),
         }
     }
-    pub async fn dispatch(&self, command: &Command) -> anyhow::Result<()> {
+    pub async fn dispatch(&self, command: &Command) -> anyhow::Result<CommandExecutionResult> {
         match command {
             Command::SetPower(SetPower {
                 device: PowerToggle::BedroomAirPurifier,
@@ -81,7 +81,7 @@ impl CommandDispatcher {
                 device: PowerToggle::LivingRoomTvAmbilight,
                 power_on,
             }) => self.lgtv.set_piccap_power(*power_on).await,
-            Command::SetHeating(command) => self.thermostat.set_heating(command).await,
+            Command::SetHeating(command) => return self.thermostat.set_heating(command).await,
             Command::PushNotify(PushNotify::Dismiss(target)) => {
                 self.homeassistant.dismiss_push_notification(*target).await
             }
@@ -118,7 +118,8 @@ impl CommandDispatcher {
             Command::BuzzDoor(BuzzDoor {
                 device: Lock::BuildingEntrance,
             }) => self.nuki.open_door("1CC90CCA").await,
-        }
+        }?;
+        Ok(CommandExecutionResult::Executed)
     }
 }
 

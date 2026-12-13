@@ -1,15 +1,17 @@
 use r#macro::{EnumVariants, Id};
 
 use crate::{
-    core::domain::Radiator,
-    core::unit::{DegreeCelsius, RateOfChange},
+    core::{
+        domain::Radiator,
+        range::Range,
+        unit::{DegreeCelsius, RateOfChange},
+    },
     home_state::{
-        HeatingActive, HeatingSetPoint, TargetHeatingMode, Temperature, TemperatureChange,
+        HeatingActive, HeatingMode, HeatingSetPoint, TargetHeatingMode, Temperature, TemperatureChange,
         calc::{DerivedStateProvider, StateCalculationContext},
     },
+    t,
 };
-
-use super::{radiator_strategy, setpoint_strategy};
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, Id, EnumVariants)]
 pub enum ValveOpeningAdjustment {
@@ -20,7 +22,7 @@ pub enum ValveOpeningAdjustment {
     Combined(Radiator),
 }
 
-#[derive(Debug, Clone, Ord, PartialOrd, Eq, PartialEq, derive_more::Display)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, derive_more::Display)]
 pub enum AdjustmentDirection {
     #[display("must increase")]
     MustIncrease = 2,
@@ -44,190 +46,195 @@ impl DerivedStateProvider<ValveOpeningAdjustment, AdjustmentDirection> for Valve
         id: ValveOpeningAdjustment,
         ctx: &StateCalculationContext,
     ) -> Option<AdjustmentDirection> {
-        let radiator = match id {
-            ValveOpeningAdjustment::RadiatorTemperature(radiator) => radiator,
-            ValveOpeningAdjustment::RadiatorTemperatureIn15Minutes(radiator) => radiator,
-            ValveOpeningAdjustment::RoomTemperature(radiator) => radiator,
-            ValveOpeningAdjustment::RoomTemperatureIn15Minutes(radiator) => radiator,
-            ValveOpeningAdjustment::Combined(radiator) => radiator,
+        use ValveOpeningAdjustment::*;
+        let (radiator, forecast) = match id {
+            RadiatorTemperature(r) | RoomTemperature(r) => (r, false),
+            RadiatorTemperatureIn15Minutes(r) | RoomTemperatureIn15Minutes(r) => (r, true),
+            Combined(r) => {
+                // The surface forecast is diagnostic only. Only the room forecast influences control.
+                let surface = ctx.get(RadiatorTemperature(r))?.value;
+                let room = room_recommendation(
+                    ctx.get(RoomTemperature(r))?.value,
+                    ctx.get(RoomTemperatureIn15Minutes(r))?.value,
+                );
+                return Some(combine_adjustments(surface, room));
+            }
         };
-        let heating_zone = radiator.heating_zone();
-        let mode = ctx.get(TargetHeatingMode::from_radiator(radiator))?;
-
-        if matches!(mode.value, super::HeatingMode::Off(_)) {
+        let zone = radiator.heating_zone();
+        let mode = ctx.get(TargetHeatingMode::from_radiator(radiator))?.value;
+        if matches!(mode, HeatingMode::Off(_)) {
             return Some(AdjustmentDirection::MustOff);
         }
-        let is_heating = ctx.get(HeatingActive::Radiator(radiator))?.value;
-        match id {
-            ValveOpeningAdjustment::RadiatorTemperature(radiator) => {
-                let radiator_temperature = ctx.get(radiator.surface_temperature())?.value;
-                let radiator_roc = ctx.get(TemperatureChange::Radiator(radiator))?.value;
-                let room_temperature = ctx.get(heating_zone.room_temperature())?.value;
-
-                let radiator_strategy = radiator_strategy(room_temperature, mode.value);
-                Some(radiator_strategy.adjustment_direction(radiator_temperature, radiator_roc, is_heating))
-            }
-            ValveOpeningAdjustment::RadiatorTemperatureIn15Minutes(radiator) => {
-                let radiator_temperature = ctx.get(Temperature::RadiatorIn15Minutes(radiator))?.value;
-                //Assume current ROC still active in 15 minutes
-                let radiator_roc = ctx.get(TemperatureChange::Radiator(radiator))?.value;
-                let room_temperature = ctx.get(Temperature::RoomIn15Minutes(heating_zone.room()))?.value;
-
-                let radiator_strategy = radiator_strategy(room_temperature, mode.value);
-                Some(radiator_strategy.adjustment_direction(radiator_temperature, radiator_roc, is_heating))
-            }
-            ValveOpeningAdjustment::RoomTemperature(_) => {
-                let room_temperature = ctx.get(heating_zone.room_temperature())?.value;
-                let room_roc = ctx.get(TemperatureChange::Room(heating_zone.room()))?.value;
-                let setpoint = ctx.get(HeatingSetPoint::HeatingZone(heating_zone))?.value;
-
-                let setpoint_strategy = setpoint_strategy(setpoint, mode.value);
-
-                Some(setpoint_strategy.adjustment_direction(room_temperature, room_roc, is_heating))
-            }
-            ValveOpeningAdjustment::RoomTemperatureIn15Minutes(_) => {
-                let room_temperature = ctx.get(Temperature::RoomIn15Minutes(heating_zone.room()))?.value;
-                //Assume current ROC still active in 15 minutes
-                let room_roc = ctx.get(TemperatureChange::Room(heating_zone.room()))?.value;
-                let setpoint = ctx.get(HeatingSetPoint::HeatingZone(heating_zone))?.value;
-
-                let setpoint_strategy = setpoint_strategy(setpoint, mode.value);
-
-                Some(setpoint_strategy.adjustment_direction(room_temperature, room_roc, is_heating))
-            }
-            ValveOpeningAdjustment::Combined(radiator) => {
-                let radiator_adjustment = ctx.get(ValveOpeningAdjustment::RadiatorTemperature(radiator))?.value;
-
-                let setpoint_now = ctx.get(ValveOpeningAdjustment::RoomTemperature(radiator))?.value;
-                let setpoint_in_15 = ctx
-                    .get(ValveOpeningAdjustment::RoomTemperatureIn15Minutes(radiator))?
-                    .value;
-
-                //Push for heat by setpoint
-                let setpoint_adjustment = setpoint_now
-                    .merge(&setpoint_in_15.no_must())
-                    .unwrap_or(AdjustmentDirection::Hold);
-
-                Some(combine_adjustments(radiator_adjustment, setpoint_adjustment))
-            }
+        let heating = ctx.get(HeatingActive::Radiator(radiator))?.value;
+        let room = ctx
+            .get(if forecast {
+                Temperature::RoomIn15Minutes(zone.room())
+            } else {
+                zone.room_temperature()
+            })?
+            .value;
+        if matches!(id, RadiatorTemperature(_) | RadiatorTemperatureIn15Minutes(_)) {
+            let surface = ctx
+                .get(if forecast {
+                    Temperature::RadiatorIn15Minutes(radiator)
+                } else {
+                    radiator.surface_temperature()
+                })?
+                .value;
+            Some(radiator_adjustment(surface, room, &mode, heating))
+        } else {
+            // Assume the current rate still applies at the forecast temperature.
+            let change = ctx.get(TemperatureChange::Room(zone.room()))?.value;
+            let target = ctx.get(HeatingSetPoint::HeatingZone(zone))?.value;
+            Some(room_adjustment(room, change, &target, &mode, heating))
         }
     }
 }
 
-fn combine_adjustments(radiator: AdjustmentDirection, setpoint: AdjustmentDirection) -> AdjustmentDirection {
+fn radiator_adjustment(
+    surface: DegreeCelsius,
+    room: DegreeCelsius,
+    mode: &HeatingMode,
+    heating: bool,
+) -> AdjustmentDirection {
+    let allowed_rise = match mode {
+        HeatingMode::Manual(..) => 14.0,
+        HeatingMode::Comfort => 11.0,
+        HeatingMode::EnergySaving | HeatingMode::Sleep => 8.0,
+        HeatingMode::Off(_) | HeatingMode::Away => 6.0,
+    };
+    let limit = room + DegreeCelsius(allowed_rise);
+    // The existing surface threshold uses one third of the absolute Celsius limit, not the rise.
+    upper_limit_adjustment(surface, limit, limit / 3.0, DegreeCelsius(10.0), heating)
+}
+
+fn room_adjustment(
+    room: DegreeCelsius,
+    change: RateOfChange<DegreeCelsius>,
+    target: &Range<DegreeCelsius>,
+    mode: &HeatingMode,
+    heating: bool,
+) -> AdjustmentDirection {
+    let min_rise_per_hour = match mode {
+        HeatingMode::Manual(..) | HeatingMode::Comfort => 0.75,
+        HeatingMode::EnergySaving | HeatingMode::Sleep => 0.5,
+        HeatingMode::Off(_) | HeatingMode::Away => 0.2,
+    };
+    let limit = *target.to();
+    if heating && room < limit && change < RateOfChange::new(DegreeCelsius(min_rise_per_hour), t!(1 hours)) {
+        return AdjustmentDirection::MustIncrease;
+    }
+    upper_limit_adjustment(room, limit, (limit - *target.from()) / 3.0, DegreeCelsius(1.0), heating)
+}
+
+fn upper_limit_adjustment(
+    temperature: DegreeCelsius,
+    limit: DegreeCelsius,
+    band: DegreeCelsius,
+    overshoot: DegreeCelsius,
+    heating: bool,
+) -> AdjustmentDirection {
     use AdjustmentDirection::*;
-    match (&radiator, &setpoint) {
+    if temperature > limit + overshoot {
+        MustOff
+    } else if temperature > limit {
+        MustDecrease
+    } else if heating && temperature >= limit - band {
+        ShouldDecrease
+    } else {
+        Hold
+    }
+}
+
+fn room_recommendation(now: AdjustmentDirection, forecast: AdjustmentDirection) -> AdjustmentDirection {
+    use AdjustmentDirection::*;
+    // A forecast can suggest a step or cancel a soft request, never force a change.
+    let suggestion = match forecast {
+        MustOff | MustDecrease | ShouldDecrease => ShouldDecrease,
+        MustIncrease | ShouldIncrease => ShouldIncrease,
+        Hold => Hold,
+    };
+    match (now, suggestion) {
+        (Hold, _) => suggestion,
+        (ShouldIncrease, ShouldDecrease) | (ShouldDecrease, ShouldIncrease) => Hold,
+        _ => now,
+    }
+}
+
+fn combine_adjustments(radiator: AdjustmentDirection, room: AdjustmentDirection) -> AdjustmentDirection {
+    use AdjustmentDirection::*;
+    match (radiator, room) {
         (MustOff, _) | (_, MustOff) => MustOff,
         (_, MustIncrease) => MustIncrease,
-        (MustDecrease, _) => MustDecrease,
-        _ => setpoint.merge(&radiator).unwrap_or(setpoint),
+        (MustDecrease, _) | (_, MustDecrease) => MustDecrease,
+        (MustIncrease, _) | (_, Hold) => radiator,
+        _ => room, // Room wins conflicting soft requests.
     }
 }
 
 #[test]
-fn radiator_cooldown_overrides_room_heat_request() {
+fn surface_cooldown_applies_even_when_idle_and_only_above_the_overshoot_limit() {
     use AdjustmentDirection::*;
-    assert_eq!(combine_adjustments(MustOff, MustIncrease), MustOff);
-}
-
-impl AdjustmentDirection {
-    fn merge(&self, other: &AdjustmentDirection) -> Option<AdjustmentDirection> {
-        use AdjustmentDirection::*;
-
-        match (self, other) {
-            (MustOff, MustOff)
-            | (MustOff, ShouldDecrease)
-            | (MustOff, ShouldIncrease)
-            | (MustOff, Hold)
-            | (ShouldDecrease, MustOff)
-            | (ShouldIncrease, MustOff)
-            | (Hold, MustOff) => Some(MustOff),
-            (MustIncrease, MustIncrease)
-            | (MustIncrease, ShouldIncrease)
-            | (MustIncrease, ShouldDecrease)
-            | (MustIncrease, Hold)
-            | (ShouldIncrease, MustIncrease)
-            | (ShouldDecrease, MustIncrease)
-            | (Hold, MustIncrease) => Some(MustIncrease),
-            (MustDecrease, MustDecrease)
-            | (MustDecrease, ShouldDecrease)
-            | (MustDecrease, ShouldIncrease)
-            | (MustDecrease, Hold)
-            | (ShouldDecrease, MustDecrease)
-            | (ShouldIncrease, MustDecrease)
-            | (Hold, MustDecrease) => Some(MustDecrease),
-            (ShouldIncrease, ShouldIncrease) | (ShouldIncrease, Hold) | (Hold, ShouldIncrease) => Some(ShouldIncrease),
-            (ShouldDecrease, ShouldDecrease) | (ShouldDecrease, Hold) | (Hold, ShouldDecrease) => Some(ShouldDecrease),
-            (Hold, Hold) => Some(Hold),
-            _ => None, //conflicting directions
-        }
-    }
-
-    fn no_must(self) -> AdjustmentDirection {
-        use AdjustmentDirection::*;
-
-        match self {
-            MustOff => ShouldDecrease,
-            MustDecrease => ShouldDecrease,
-            MustIncrease => ShouldIncrease,
-            other => other,
-        }
+    use DegreeCelsius as C;
+    // Comfort allows 11 °C above room temperature plus 10 °C before cooldown.
+    for (surface, active, expected) in [
+        (21.0, false, Hold),
+        (21.0, true, ShouldDecrease),
+        (31.0, true, ShouldDecrease),
+        (41.0, false, MustDecrease),
+        (41.1, false, MustOff),
+    ] {
+        assert_eq!(
+            radiator_adjustment(C(surface), C(20.0), &HeatingMode::Comfort, active),
+            expected
+        );
     }
 }
 
-impl super::HeatingAdjustmentStrategy {
-    fn adjustment_direction(
-        &self,
-        current_temp: DegreeCelsius,
-        current_change: RateOfChange<DegreeCelsius>,
-        is_heating: bool,
-    ) -> AdjustmentDirection {
-        //TODO is_heating to drive some decisions. Temperature much reach limits in order to work
-
-        //Too low -> increase if not heating up fast enough already until upper bound is reached
-        if let Some(ref min_heatup) = self.min_heatup
-            && &current_change < min_heatup
-            && current_temp < self.max
-            && is_heating
-        {
-            return AdjustmentDirection::MustIncrease;
-        }
-
-        //no rule for center area -> hold
-
-        //In upper band -> decrease to avoid overshoot
-        if current_temp >= self.max - self.band && current_temp <= self.max && is_heating {
-            return AdjustmentDirection::ShouldDecrease;
-        }
-
-        //Too high -> decrease
-        if current_temp > self.max && current_temp <= self.max + self.max_overshoot {
-            return AdjustmentDirection::MustDecrease;
-        }
-
-        //Too much overshoot -> turn off for cooldown
-        if current_temp > self.max + self.max_overshoot {
-            return AdjustmentDirection::MustOff;
-        }
-
-        AdjustmentDirection::Hold
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[test]
+fn slow_warming_takes_priority_inside_the_upper_band_only_while_heating() {
     use AdjustmentDirection::*;
+    use DegreeCelsius as C;
+    let band = Range::new(C(19.6), C(20.0));
+    for (room, rise, active, expected) in [
+        (19.9, 0.5, false, Hold),
+        (19.9, 0.5, true, MustIncrease),
+        (19.9, 0.75, true, ShouldDecrease),
+        (20.0, 0.5, true, ShouldDecrease),
+    ] {
+        let change = RateOfChange::new(C(rise), t!(1 hours));
+        assert_eq!(room_adjustment(C(room), change, &band, &HeatingMode::Comfort, active), expected);
+    }
+}
 
-    #[test]
-    fn text_adjustment_ordering() {
-        assert!(MustIncrease > ShouldIncrease);
-        assert!(ShouldIncrease > Hold);
-        assert!(Hold > ShouldDecrease);
-        assert!(ShouldDecrease > MustDecrease);
-        assert!(MustDecrease > MustOff);
-
-        assert!(MustIncrease > Hold);
-        assert!(Hold > ShouldDecrease);
+#[test]
+fn recommendation_priorities() {
+    use AdjustmentDirection::{
+        Hold, MustDecrease as Down, MustIncrease as Up, MustOff as Off, ShouldDecrease as Less, ShouldIncrease as More,
+    };
+    let directions = [Off, Down, Less, Hold, More, Up];
+    // Rows: current room recommendation. Columns: forecast in the same order.
+    let room = [
+        [Off; 6],
+        [Down; 6],
+        [Less, Less, Less, Less, Hold, Hold],
+        [Less, Less, Less, Hold, More, More],
+        [Hold, Hold, Hold, More, More, More],
+        [Up; 6],
+    ];
+    // Rows: radiator. Columns: room. Cooldown wins even over an urgent increase.
+    let combined = [
+        [Off; 6],
+        [Off, Down, Down, Down, Down, Up],
+        [Off, Down, Less, Less, More, Up],
+        [Off, Down, Less, Hold, More, Up],
+        [Off, Down, Less, More, More, Up],
+        [Off, Down, Up, Up, Up, Up],
+    ];
+    for (i, a) in directions.iter().enumerate() {
+        for (j, b) in directions.iter().enumerate() {
+            assert_eq!(room_recommendation(*a, *b), room[i][j], "room {a}, forecast {b}");
+            assert_eq!(combine_adjustments(*a, *b), combined[i][j], "radiator {a}, room {b}");
+        }
     }
 }

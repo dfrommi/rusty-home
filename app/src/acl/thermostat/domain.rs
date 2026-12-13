@@ -28,3 +28,9 @@ pub enum ThermostatTarget {
         demand: Percent,
     },
 }
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum ThermostatUpdate {
+    AlreadyReflected,
+    Sent,
+}

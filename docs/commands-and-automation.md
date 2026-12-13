@@ -23,7 +23,7 @@ Confirm protocols and physical IDs; adapter state mappings are not evidence of a
 
 The latest successful command is held per target in the in-memory `CommandExecutionRepository`. It is not stored in SQLite and is lost on restart. Source and trigger IDs are trace metadata, not part of the equality check. A different command is not blocked by the same-command window. Reflection takes precedence over debounce.
 
-The dispatcher must succeed before the execution is recorded. Missing required feedback can produce an error rather than an assumption that the effect is reflected. Do not add per-command cooldown infrastructure for this guard.
+Only a successful dispatch records an execution. If a TRV report confirms the command between the first check and the write, the second check returns `AlreadyReflected`. No MQTT write or debounce entry follows. Errors in either check count as command errors in traces and metrics. Missing required feedback can produce an error rather than an assumption that the effect is reflected. Do not add per-command cooldown infrastructure for this guard.
 
 Source: `app/src/command/service.rs`, `app/src/command/adapter/persistence.rs`, `app/src/command/domain/mod.rs`.
 

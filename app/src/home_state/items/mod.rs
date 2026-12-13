@@ -173,10 +173,10 @@ impl DerivedStateProvider<HomeStateId, HomeStateValue> for HomeStateDerivedState
             HomeStateId::ThermostatSetPoint(id) => heating::heating_set_point::ThermostatSetPointStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::ThermostatSetPoint(id, value)),
-            HomeStateId::HeatingPermitted(id) => heating::heating_permitted::HeatingPermittedStateProvider
+            HomeStateId::HeatingPermitted(id) => heating::cycle_control::HeatingPermittedStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::HeatingPermitted(id, value)),
-            HomeStateId::HeatingRequired(id) => heating::heating_required::HeatingRequiredStateProvider
+            HomeStateId::HeatingRequired(id) => heating::cycle_control::HeatingRequiredStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::HeatingRequired(id, value)),
             HomeStateId::ValveOpeningAdjustment(id) => {

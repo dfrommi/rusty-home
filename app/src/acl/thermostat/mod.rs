@@ -8,7 +8,7 @@ use std::sync::Arc;
 use infrastructure::{EventListener, Mqtt};
 use tokio::sync::mpsc;
 
-pub use domain::{ThermostatReport, ThermostatTarget};
+pub use domain::{ThermostatReport, ThermostatTarget, ThermostatUpdate};
 
 use crate::{
     core::{domain::Radiator, unit::DegreeCelsius},
@@ -80,7 +80,7 @@ impl ThermostatClient {
         self.service.is_reflected(radiator, target).await
     }
 
-    pub async fn set_target(&self, radiator: Radiator, target: ThermostatTarget) -> anyhow::Result<()> {
+    pub async fn set_target(&self, radiator: Radiator, target: ThermostatTarget) -> anyhow::Result<ThermostatUpdate> {
         self.service.set_target(radiator, target).await
     }
     pub async fn set_external_temperature(&self, radiator: Radiator, temperature: DegreeCelsius) -> anyhow::Result<()> {

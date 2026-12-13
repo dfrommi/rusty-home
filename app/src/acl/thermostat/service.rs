@@ -7,7 +7,7 @@ use tokio::sync::{Mutex, RwLock, mpsc};
 use crate::core::{domain::Radiator, unit::DegreeCelsius};
 
 use super::{
-    ThermostatReport, ThermostatTarget,
+    ThermostatReport, ThermostatTarget, ThermostatUpdate,
     adapter::{ThermostatSettings, send_external_temperature, send_target},
 };
 
@@ -63,7 +63,7 @@ impl ThermostatService {
         Ok(decision != TargetDecision::Send)
     }
 
-    pub async fn set_target(&self, radiator: Radiator, target: ThermostatTarget) -> anyhow::Result<()> {
+    pub async fn set_target(&self, radiator: Radiator, target: ThermostatTarget) -> anyhow::Result<ThermostatUpdate> {
         let operation = self
             .operation_locks
             .get(&radiator)
@@ -78,10 +78,11 @@ impl ThermostatService {
         let decision = target_decision(&state, &target);
         if decision != TargetDecision::Send {
             tracing::debug!(%radiator, ?decision, running_state = ?state.running_state, external_temperature = state.external_temperature_input, "Skipping thermostat update");
-            return Ok(());
+            return Ok(ThermostatUpdate::AlreadyReflected);
         }
 
-        send_target(&self.sender, radiator, &target).await
+        send_target(&self.sender, radiator, &target).await?;
+        Ok(ThermostatUpdate::Sent)
     }
     pub async fn set_external_temperature(&self, radiator: Radiator, temperature: DegreeCelsius) -> anyhow::Result<()> {
         let operation = self
@@ -142,6 +143,26 @@ mod tests {
             local_temperature: 20.0,
             external_temperature_input,
         }
+    }
+
+    #[tokio::test]
+    async fn dispatch_reports_a_late_confirmation_instead_of_a_write() -> anyhow::Result<()> {
+        // The MQTT event loop is not run. Writes can only enter its local queue.
+        let mqtt = infrastructure::Mqtt::connect("localhost", 1883, "thermostat-test");
+        let (tx, _rx) = mpsc::channel(3);
+        let service = ThermostatService::new(mqtt.sender("test"), tx);
+        let radiator = Radiator::Kitchen;
+        let target = heat_target();
+        service.handle_report(report(Some("idle"), 19.5)).await?;
+        assert!(!service.is_reflected(radiator, &target).await?);
+        service.handle_report(report(Some("heat"), 19.5)).await?;
+        assert_eq!(
+            service.set_target(radiator, target.clone()).await?,
+            ThermostatUpdate::AlreadyReflected
+        );
+        service.handle_report(report(Some("idle"), 19.5)).await?;
+        assert_eq!(service.set_target(radiator, target).await?, ThermostatUpdate::Sent);
+        Ok(())
     }
 
     #[test]

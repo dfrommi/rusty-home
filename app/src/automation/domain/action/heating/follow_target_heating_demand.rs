@@ -19,9 +19,10 @@ impl FollowTargetHeatingDemand {
 
 impl Rule for FollowTargetHeatingDemand {
     fn evaluate(&self, ctx: &RuleEvaluationContext) -> anyhow::Result<RuleResult> {
-        let active = ctx.current(HeatingRequired::Radiator(self.radiator))?;
+        let required = ctx.current(HeatingRequired::Radiator(self.radiator))?;
         let mode = ctx.current(TargetHeatingMode::from_radiator(self.radiator))?;
-        super::heating_command(ctx, self.radiator, mode, active)
+        tracing::debug!(radiator=%self.radiator, reason="normal_control", required, "Following heating requirement");
+        super::heating_command(ctx, self.radiator, mode, required)
     }
 }
 

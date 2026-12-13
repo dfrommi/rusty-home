@@ -271,3 +271,6 @@ impl StateCalculationContext {
         if df.is_empty() { None } else { Some(df) }
     }
 }
+
+#[cfg(test)]
+mod heating_tests;

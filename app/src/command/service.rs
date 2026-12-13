@@ -55,25 +55,27 @@ impl CommandService {
         user_trigger_id: Option<UserTriggerId>, //TODO correlation_id instead of DB id
         snapshot: &StateSnapshot,
     ) -> anyhow::Result<CommandExecutionResult> {
-        let target = CommandTarget::from(&command);
-        let latest_execution = self.execution_repository.latest_for(&target).await;
-        let command_state = self.dispatcher.command_state(&command, snapshot).await?;
-        let outcome = match execution_decision(&command, command_state, latest_execution.as_ref()) {
-            ExecutionDecision::Debounced => Ok(CommandExecutionResult::Debounced),
-            ExecutionDecision::AlreadyReflected => Ok(CommandExecutionResult::AlreadyReflected),
-            ExecutionDecision::AlreadyExecuted => Ok(CommandExecutionResult::AlreadyExecuted),
-            ExecutionDecision::Execute => self.dispatch_and_record(&command).await,
-        };
-
+        let outcome = self.try_execute(&command, snapshot).await;
         add_to_trace(&command, &source, user_trigger_id.is_some(), &outcome);
-
         outcome
     }
 
-    async fn dispatch_and_record(&self, command: &Command) -> anyhow::Result<CommandExecutionResult> {
-        self.dispatcher.dispatch(command).await?;
-        self.execution_repository.record_execution(command.clone()).await;
-        Ok(CommandExecutionResult::Executed)
+    async fn try_execute(&self, command: &Command, snapshot: &StateSnapshot) -> anyhow::Result<CommandExecutionResult> {
+        let target = CommandTarget::from(command);
+        let latest_execution = self.execution_repository.latest_for(&target).await;
+        let command_state = self.dispatcher.command_state(command, snapshot).await?;
+        match execution_decision(command, command_state, latest_execution.as_ref()) {
+            ExecutionDecision::Debounced => Ok(CommandExecutionResult::Debounced),
+            ExecutionDecision::AlreadyReflected => Ok(CommandExecutionResult::AlreadyReflected),
+            ExecutionDecision::AlreadyExecuted => Ok(CommandExecutionResult::AlreadyExecuted),
+            ExecutionDecision::Execute => {
+                let result = self.dispatcher.dispatch(command).await?;
+                if result == CommandExecutionResult::Executed {
+                    self.execution_repository.record_execution(command.clone()).await;
+                }
+                Ok(result)
+            }
+        }
     }
 }
 

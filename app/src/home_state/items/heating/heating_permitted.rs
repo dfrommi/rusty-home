@@ -1,7 +1,7 @@
 use crate::{
     core::{domain::Radiator, range::Range, unit::DegreeCelsius},
     home_state::{
-        AdjustmentDirection, SetPoint, TargetHeatingAdjustment, Temperature,
+        AdjustmentDirection, SetPoint, TargetHeatingAdjustment,
         calc::{DerivedStateProvider, StateCalculationContext},
     },
 };
@@ -26,9 +26,8 @@ impl DerivedStateProvider<HeatingPermitted, bool> for HeatingPermittedStateProvi
         let current = ctx.get(zone.room_temperature())?.value;
 
         let adjustment = ctx.get(TargetHeatingAdjustment::Radiator(radiator)).map(|v| v.value);
-        let forecast = ctx.get(Temperature::RoomIn15Minutes(zone.room())).map(|v| v.value);
-        let permitted = heating_permitted(&target, current, forecast, adjustment.clone());
-        tracing::debug!(%radiator, %target, %current, ?forecast, ?adjustment, ?permitted,
+        let permitted = heating_permitted(&target, current, adjustment.clone());
+        tracing::debug!(%radiator, %target, %current, ?adjustment, ?permitted,
             "Heating permitted for {radiator}: {permitted:?}");
         permitted
     }
@@ -37,17 +36,12 @@ impl DerivedStateProvider<HeatingPermitted, bool> for HeatingPermittedStateProvi
 fn heating_permitted(
     target: &Range<DegreeCelsius>,
     current: DegreeCelsius,
-    forecast: Option<DegreeCelsius>,
     adjustment: Option<AdjustmentDirection>,
 ) -> Option<bool> {
-    if current >= *target.to()
-        || adjustment == Some(AdjustmentDirection::MustOff)
-        || forecast.is_some_and(|t| t >= *target.to())
-    {
+    if current >= *target.to() || adjustment == Some(AdjustmentDirection::MustOff) {
         return Some(false);
     }
     adjustment?;
-    forecast?;
     Some(true)
 }
 
@@ -58,18 +52,19 @@ mod tests {
     use DegreeCelsius as C;
 
     #[test]
-    fn a_falling_forecast_permits_heat_inside_the_band() {
+    fn room_forecast_is_not_required_for_permission() {
         let band = Range::new(C(20.0), C(21.0));
-        assert_eq!(heating_permitted(&band, C(20.1), Some(C(19.8)), Some(Hold)), Some(true));
+        // The forecast is deliberately not an input to permission. It remains an input
+        // to TargetHeatingAdjustment::SetpointIn15Minutes for non-blocking demand tuning.
+        assert_eq!(heating_permitted(&band, C(20.1), Some(Hold)), Some(true));
     }
 
     #[test]
-    fn any_stop_is_decisive_even_with_other_inputs_missing() {
+    fn current_temperature_and_cooldown_are_decisive_stops() {
         let band = Range::new(C(20.0), C(21.0));
-        assert_eq!(heating_permitted(&band, C(21.0), None, None), Some(false));
-        assert_eq!(heating_permitted(&band, C(19.9), Some(C(21.0)), None), Some(false));
-        assert_eq!(heating_permitted(&band, C(19.9), None, Some(MustOff)), Some(false));
-        assert_eq!(heating_permitted(&band, C(19.9), None, Some(Hold)), None);
-        assert_eq!(heating_permitted(&band, C(19.9), Some(C(20.0)), None), None);
+        assert_eq!(heating_permitted(&band, C(21.0), None), Some(false));
+        assert_eq!(heating_permitted(&band, C(19.9), Some(MustOff)), Some(false));
+        assert_eq!(heating_permitted(&band, C(19.9), Some(Hold)), Some(true));
+        assert_eq!(heating_permitted(&band, C(19.9), None), None);
     }
 }

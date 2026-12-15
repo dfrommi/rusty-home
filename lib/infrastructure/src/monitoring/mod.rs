@@ -146,7 +146,7 @@ impl MonitoringConfig {
 impl MonitoringControl {
     pub fn enter_bootstrap_mode(&self) -> anyhow::Result<BootstrapMonitoring<'_>> {
         for reload in &self.log_reloaders {
-            reload(EnvFilter::new("warn"))?;
+            reload(EnvFilter::new("warn,app::home_state::calc=error"))?;
         }
 
         if let Some(reload) = &self.trace_reloader {

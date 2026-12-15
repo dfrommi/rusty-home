@@ -75,9 +75,13 @@ The conclusion at that review was to make the existing control easier to underst
 
 A slowly updated, per-radiator memory of successful openings was also discussed as a prior, not as a real-time predictor. These were proposals at that review, not statements about what is implemented now.
 
-## Possible measurement improvement
+## Faster feedback: office inlet sensor proposal (December 2026)
 
-An unproven idea was to replace the battery surface sensor with a powered device that measures radiator, inlet-pipe, and outlet-pipe temperatures. The inlet pipe may show water flow sooner than the radiator surface; the inlet/outlet difference may help estimate delivered heat. The blocker recorded at the time was providing power at every radiator.
+The resident can set the on-position precisely. The unknown is which opening produces useful flow under the current supply conditions. Modulation is possible; its value depends on the radiator and room. The resident reports roughly ten minutes between heat arriving and a noticeable surface reading. Historical opening reports do not measure water arrival, so they cannot verify that delay directly.
+
+**Proposed, not installed:** keep the existing panel sensor for local warmth and allocator comparison. Test one fast contact sensor near the office radiator inlet during normal operation. Prefer accessible metal downstream of the TRV, before the panel, if the plumbing permits. Verify flow direction and valve location first. An upstream pipe can stay hot with the valve closed. Conduction and residual warmth can obscure restarts even downstream. Pipe temperature alone does not measure flow or heat output. Even inlet and return temperatures need a flow measurement to calculate power. Providing power and good thermal contact are practical constraints.
+
+Compare time to a reliable response, missed starts and false alarms during cold starts, warm restarts, reductions and closure. Compare held-out panel forecasts with and without the pipe signal. A fast initial rise alone does not establish that the sensor can distinguish sustained flow from residual warmth. See the [offline findings and evaluation plan](heating-evaluation.md) before changing cycle control. Surface warmth as a comfort benefit and surface temperature as a predictor of room heating are separate questions.
 
 ## Current implementation references
 

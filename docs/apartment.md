@@ -45,6 +45,17 @@ The seven indoor room areas printed in the table total 74.96 m², which is 0.70 
 - The room called `Room of Requirements` in the smart home is the home office. It is also used for private laptop use in the evenings and on weekends.
 - The living room is used often. The bedroom is usually used for sleeping. The kitchen is used for cooking; it is not used as a dining area.
 
+### Occupied positions and winter warmth
+
+These notes summarize resident observations and a visual review of the rooms. The furniture printed on the landlord's plan is illustrative, not the current layout. The source images are not part of this reference.
+
+- **Office:** The desk is beside the radiator below the south windows. The seated position is close to the window wall and offset from the radiator. The front panel is largely exposed. The desk has open sides and the curtains end above the panel. Check exposure at leg and torso height separately; the desktop can screen one but not the other.
+- **Living room:** Both ends of the couch are regularly used, one nearer the windows and one nearer the inner wall. The small radiator is beside the glazed balcony door, below the balcony-facing windows. The large radiator is in the recessed south-facing part of the room. The projecting wall can affect which parts of the large panel are visible from each seat. The two seats need not feel equally warm at the same air temperature.
+- **Sun:** The resident reports that direct sun does not reach them at their usual positions, but warms part of the wooden floor. Living-room illuminance is reported to indicate sunshine duration well. The resident expects similar timing in the office and reports no significant solar gain in north-facing rooms. This does not establish equal solar gain in both south-facing rooms.
+- **Bedroom:** Warmth matters at bedtime, but little heating is wanted after a few minutes under the covers. Treat sleep separately from seated comfort.
+
+See [local thermal comfort](thermal-comfort.md) for hypotheses and measurements, not established effects of the layout.
+
 ## Heating and cost readings
 
 - Heating is supplied by district heating (`Fernwärme`). The resident has no access to the building's heating plant or its controls.

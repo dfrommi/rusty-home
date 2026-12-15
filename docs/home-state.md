@@ -8,6 +8,8 @@ A device-state `Changed` event resets a 50 ms debounce timer. A new trigger caus
 
 Live calculation uses Rayon. Historical bootstrap shifts time in 30-second steps and stays sequential because the Tokio time override is not inherited by Rayon workers.
 
+Bootstrap can replay periods before a new state had any data. During bootstrap, `lib/infrastructure/src/monitoring/mod.rs` logs only errors from `app::home_state::calc` and its submodules. Other modules still log warnings and errors. Normal filters resume after bootstrap.
+
 Source: `app/src/home_state/mod.rs`, `app/src/home_state/calc/mod.rs`.
 
 ## Providers and dependencies

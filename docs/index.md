@@ -47,5 +47,7 @@ These explanations also serve as a human reference. Agents must read the project
 | [Apartment context](apartment.md) | Changing behavior affected by heating, ventilation, moisture, or solar gain | Building envelope, room use, and resident-reported apartment conditions |
 | [Calculation physics](calculations.md) | Changing `RiskOfMould`, `DewPoint`, `AbsoluteHumidity`, `Temperature::BedroomCorner`, or `dehumidify` | Moisture quantities, mould model, calibration, and known limitations |
 | [Heating control](heating-control.md) | Changing heating state, heating rules, or the thermostat ACL | Physical setup, TRV behavior, observed control problems, and approaches tried |
+| [Heating evaluation plan](heating-evaluation.md) | Comparing heating strategies | Offline findings, historical data limits, occupied comfort and relative cost benchmark |
+| [Local thermal comfort](thermal-comfort.md) | Designing or calibrating comfort estimates | Radiant warmth, cold surfaces, solar storage, and manual measurements |
 | [Probabilistic state estimation](probabilistic-state-estimation.md) | Designing continuous estimates from sensor history | Sigmoids, decay, feature choice, and model fitting |
 | [LG WebOS](hardware/lg-webos.md) | Changing the TV integration | TV model, MQTT state topics, and command mapping |

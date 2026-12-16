@@ -1,12 +1,11 @@
-use crate::core::domain::RoomWithWindow;
-use crate::core::timeseries::DataPoint;
+use crate::core::domain::{ApartmentSide, RoomWithWindow};
 use crate::home_state::calc::{DerivedStateProvider, StateCalculationContext};
-use anyhow::Result;
 use r#macro::{EnumVariants, Id};
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, EnumVariants, Id)]
 pub enum Opened {
     Room(RoomWithWindow),
+    Side(ApartmentSide),
 }
 
 pub struct OpenedStateProvider;
@@ -15,60 +14,44 @@ impl DerivedStateProvider<Opened, bool> for OpenedStateProvider {
     fn calculate_current(&self, id: Opened, ctx: &StateCalculationContext) -> Option<bool> {
         use crate::device_state::Opened as DeviceOpened;
 
-        let opened_items = match id {
-            Opened::Room(RoomWithWindow::LivingRoom) => vec![
-                DeviceOpened::LivingRoomWindowLeft,
-                DeviceOpened::LivingRoomWindowRight,
-                DeviceOpened::LivingRoomWindowSide,
-                DeviceOpened::LivingRoomBalconyDoor,
-            ],
-            Opened::Room(RoomWithWindow::Bedroom) => vec![DeviceOpened::BedroomWindow],
-            Opened::Room(RoomWithWindow::Kitchen) => vec![DeviceOpened::KitchenWindow],
-            Opened::Room(RoomWithWindow::RoomOfRequirements) => vec![
-                DeviceOpened::RoomOfRequirementsWindowLeft,
-                DeviceOpened::RoomOfRequirementsWindowRight,
-                DeviceOpened::RoomOfRequirementsWindowSide,
-            ],
-        };
-
-        let opened_dps: Vec<_> = opened_items.iter().filter_map(|o| ctx.device_state(*o)).collect();
-
-        if opened_dps.is_empty() {
-            return None;
+        match id {
+            // Preserve the existing room behavior with partially available contacts.
+            Opened::Room(room) => DeviceOpened::variants()
+                .iter()
+                .filter(|contact| contact.room() == room)
+                .filter_map(|&contact| ctx.device_state(contact).map(|dp| dp.value))
+                .reduce(|a, b| a || b),
+            Opened::Side(side) => any_open(
+                DeviceOpened::variants()
+                    .iter()
+                    .filter(|contact| contact.room().side() == side)
+                    .map(|&contact| ctx.device_state(contact).map(|dp| dp.value)),
+            ),
         }
-
-        Some(any_of(opened_dps))
     }
 }
 
-fn any_of(opened_dps: Vec<DataPoint<bool>>) -> bool {
-    opened_dps.iter().any(|v| v.value)
+// One open contact proves an open side. A closed side requires all its contacts.
+fn any_open(values: impl IntoIterator<Item = Option<bool>>) -> Option<bool> {
+    let mut result = Some(false);
+    for value in values {
+        match value {
+            Some(true) => return Some(true),
+            None => result = None,
+            Some(false) => (),
+        }
+    }
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::t;
 
     #[test]
-    fn test_any_of_some_opened() {
-        let res = any_of(vec![
-            DataPoint::new(false, t!(5 minutes ago)),
-            DataPoint::new(true, t!(3 minutes ago)),
-            DataPoint::new(false, t!(1 minutes ago)),
-        ]);
-
-        assert!(res);
-    }
-
-    #[test]
-    fn test_any_of_all_closed() {
-        let res = any_of(vec![
-            DataPoint::new(false, t!(5 minutes ago)),
-            DataPoint::new(false, t!(3 minutes ago)),
-            DataPoint::new(false, t!(1 minutes ago)),
-        ]);
-
-        assert!(!res);
+    fn open_side_needs_one_open_contact_but_closed_needs_all_closed() {
+        assert_eq!(any_open([None, Some(true)]), Some(true));
+        assert_eq!(any_open([Some(false), None]), None);
+        assert_eq!(any_open([Some(false), Some(false)]), Some(false));
     }
 }

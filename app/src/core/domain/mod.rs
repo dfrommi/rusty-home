@@ -33,6 +33,21 @@ pub enum RoomWithWindow {
     RoomOfRequirements,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Id, EnumVariants, derive_more::Display)]
+pub enum ApartmentSide {
+    North,
+    South,
+}
+
+impl RoomWithWindow {
+    pub fn side(self) -> ApartmentSide {
+        match self {
+            Self::Kitchen | Self::Bedroom => ApartmentSide::North,
+            Self::LivingRoom | Self::RoomOfRequirements => ApartmentSide::South,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Hash, Eq, PartialEq, derive_more::Display, Id, EnumVariants, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HeatingZone {

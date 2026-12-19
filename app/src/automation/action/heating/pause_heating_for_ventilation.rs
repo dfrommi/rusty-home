@@ -2,14 +2,14 @@ use anyhow::Result;
 use r#macro::Id;
 
 use crate::{
-    command::{Command, HeatingTargetState, SetHeating},
+    command::{HeatingTargetState, SetHeating},
     core::{domain::Radiator, time::DateTime, timeseries::DataPoint},
     home_state::{HeatingMode, TargetHeatingMode, Ventilation},
     t,
     trigger::UserTriggerTarget,
 };
 
-use super::{RuleEvaluationContext, SimpleRule};
+use super::{Rule, RuleEvaluationContext, RuleResult};
 
 #[derive(Debug, Clone, Id)]
 pub struct PauseHeatingForVentilation {
@@ -22,16 +22,8 @@ impl PauseHeatingForVentilation {
     }
 }
 
-impl SimpleRule for PauseHeatingForVentilation {
-    fn command(&self) -> Command {
-        SetHeating {
-            device: self.radiator,
-            target_state: HeatingTargetState::Off,
-        }
-        .into()
-    }
-
-    fn preconditions_fulfilled(&self, ctx: &RuleEvaluationContext) -> Result<bool> {
+impl Rule for PauseHeatingForVentilation {
+    fn evaluate(&self, ctx: &RuleEvaluationContext) -> Result<RuleResult> {
         let zone = self.radiator.heating_zone();
         let ventilation = ctx.current_dp(Ventilation::Room(zone.room_with_window()))?;
         let target_mode = ctx.current(TargetHeatingMode::HeatingZone(zone))?;
@@ -44,7 +36,16 @@ impl SimpleRule for PauseHeatingForVentilation {
             _ => None,
         };
 
-        Ok(should_pause(&ventilation, target_mode, manual_request_ts))
+        if !should_pause(&ventilation, target_mode, manual_request_ts) {
+            return Ok(RuleResult::Skip);
+        }
+        Ok(RuleResult::Execute(
+            SetHeating {
+                device: self.radiator,
+                target_state: HeatingTargetState::Off,
+            }
+            .into(),
+        ))
     }
 }
 

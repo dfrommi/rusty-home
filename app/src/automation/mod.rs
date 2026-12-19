@@ -14,6 +14,8 @@ use crate::{
     trigger::TriggerClient,
 };
 
+#[cfg(test)]
+pub use planner::decide;
 use planner::plan_for_home;
 
 pub struct AutomationModule {

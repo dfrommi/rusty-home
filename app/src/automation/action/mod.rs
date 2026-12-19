@@ -35,23 +35,6 @@ pub trait Rule {
     fn evaluate(&self, ctx: &RuleEvaluationContext) -> Result<RuleResult>;
 }
 
-pub trait SimpleRule {
-    fn command(&self) -> Command;
-    fn preconditions_fulfilled(&self, ctx: &RuleEvaluationContext) -> Result<bool>;
-}
-
-impl<T: SimpleRule> Rule for T {
-    fn evaluate(&self, ctx: &RuleEvaluationContext) -> Result<RuleResult> {
-        let preconditions_fulfilled = self.preconditions_fulfilled(ctx)?;
-
-        if !preconditions_fulfilled {
-            return Ok(RuleResult::Skip);
-        }
-
-        Ok(RuleResult::Execute(self.command()))
-    }
-}
-
 #[derive(Debug, Clone, derive_more::From, r#macro::IdDelegation)]
 pub enum HomeAction {
     Dehumidify(Dehumidify),

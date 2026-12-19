@@ -33,11 +33,11 @@ Source: `app/src/command/service.rs`, `app/src/command/adapter/persistence.rs`, 
 
 Rules return `Skip`, `Execute(command)`, `ExecuteTrigger(command, trigger_id)`, or `ExecuteDefault`. An explicit command wins even if execution is later deduplicated. `ExecuteDefault` wins if the target provides a default command; otherwise evaluation continues. An evaluation error stops that resource plan. Each command-producing result produces one command, not a vector.
 
-`SimpleRule` suits a fixed command with boolean preconditions. `Rule` handles conditional output or other result variants. Read current trait definitions and `HomeAction` dispatch in `app/src/automation/action/mod.rs`.
+All actions implement `Rule::evaluate`. See the trait and `HomeAction` dispatch in `app/src/automation/action/mod.rs`.
 
 `ctx.last_activation(self)` returns the snapshot time when this action last won this target. The key combines the command target with the action's external ID, so a shared rule can have different histories on different resources. The automation loop keeps history in memory across plans. A win counts before dispatch, even if execution fails, is debounced, or is already reflected. Skipped, failed, and unreached rules do not update history.
 
-The planner updates trigger execution-start and expiry bookkeeping after evaluating plans. See [triggers](triggers.md).
+`decide` selects the first command for one resource without changing history or dispatching. `select_and_record` records the winner, then `process_resource` awaits execution before the next resource. The planner updates trigger execution-start and expiry bookkeeping after evaluating plans. See [triggers](triggers.md).
 
 Source: `app/src/automation/planner.rs`.
 

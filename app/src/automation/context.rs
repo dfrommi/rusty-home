@@ -40,7 +40,7 @@ impl RuleEvaluationContext {
         self.activations.get(&action.clone().into().ext_id()).copied()
     }
 
-    pub fn inner(&self) -> &StateSnapshot {
+    pub fn snapshot(&self) -> &StateSnapshot {
         &self.snapshot
     }
 
@@ -62,20 +62,10 @@ impl RuleEvaluationContext {
 
         let result = self
             .snapshot
-            .get(id.clone())
+            .get(id)
             .ok_or_else(|| anyhow::anyhow!("Current value for state {:?} not found", ext_id));
 
-        if let Ok(ref dp) = result {
-            span.record("otel.name", format!("{} - {}", ext_id, dp.value));
-            span.record("dp.value", dp.value.to_string());
-            span.record("dp.timestamp", dp.timestamp.to_iso_string());
-            span.record("dp.elapsed", dp.timestamp.elapsed().to_iso_string());
-            TraceContext::for_span(&span).set_ok();
-        } else {
-            span.record("otel.name", ext_id.to_string());
-            TraceContext::for_span(&span).set_error(format!("{} not found", ext_id));
-        }
-
+        record_state_lookup(&span, &ext_id, &result);
         result
     }
 
@@ -109,5 +99,18 @@ impl RuleEvaluationContext {
         }
 
         result
+    }
+}
+
+fn record_state_lookup<T: std::fmt::Display>(span: &tracing::Span, id: &ExternalId, result: &Result<DataPoint<T>>) {
+    if let Ok(dp) = result {
+        span.record("otel.name", format!("{} - {}", id, dp.value));
+        span.record("dp.value", dp.value.to_string());
+        span.record("dp.timestamp", dp.timestamp.to_iso_string());
+        span.record("dp.elapsed", dp.timestamp.elapsed().to_iso_string());
+        TraceContext::for_span(span).set_ok();
+    } else {
+        span.record("otel.name", id.to_string());
+        TraceContext::for_span(span).set_error(format!("{} not found", id));
     }
 }

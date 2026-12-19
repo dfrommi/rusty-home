@@ -1,7 +1,7 @@
 //! Exercise the real home-state providers and the radiator plan without dispatching commands.
 use super::*;
 use crate::{
-    automation::{RuleEvaluationContext, RuleResult, resource_plans},
+    automation::{RuleEvaluationContext, decide, resource_plans},
     command::{Command, CommandTarget, HeatingTargetState, SetHeatingTarget},
     core::{
         domain::Radiator,
@@ -88,22 +88,20 @@ async fn temperatures_and_activity_drive_the_radiator_command() -> anyhow::Resul
                 let data = calculate_state_data(&ctx, &ids, t!(1 hours ago), false);
                 let snapshot = StateSnapshot::new(StateCalculationResult::new(t!(now), data));
                 let rules = RuleEvaluationContext::new(snapshot, vec![]);
-                let mut selected = None;
-                for action in &actions {
-                    match action.evaluate(&rules)? {
-                        RuleResult::Skip => continue,
-                        RuleResult::Execute(Command::SetHeating(command)) => {
-                            selected = Some(command.target_state);
-                            break;
-                        }
-                        other => anyhow::bail!("Unexpected heating result: {other:?}"),
-                    }
-                }
+                let decision =
+                    decide(&target, &actions, &rules)?.ok_or_else(|| anyhow::anyhow!("No heating command"))?;
+                assert_eq!(decision.trigger_id, None);
+                let Command::SetHeating(command) = decision.command else {
+                    anyhow::bail!("Expected heating command")
+                };
                 let expected = expected.map_or(HeatingTargetState::Off, |opening| HeatingTargetState::Heat {
                     target_temperature: Range::new(C(18.0), C(19.0)),
                     demand: Percent(opening),
                 });
-                assert_eq!(selected, Some(expected), "room {room}, surface {surface}, active {active}");
+                assert_eq!(
+                    command.target_state, expected,
+                    "room {room}, surface {surface}, active {active}"
+                );
             }
             Ok(())
         })

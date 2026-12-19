@@ -71,14 +71,14 @@ impl HeatingRun {
             .collect();
         let snapshot = StateSnapshot::new(StateCalculationResult::new(self.snapshot_time, data));
         let history = activations.entry(target.clone()).or_default();
-        let ctx = RuleEvaluationContext::new(snapshot, vec![]).with_activations(history);
-        for action in actions {
-            if let Some((Command::SetHeating(command), trigger)) = evaluate_action(&target, &action, &ctx, history)? {
-                assert_eq!(command.device, radiator);
-                return Ok((command.target_state, trigger));
-            }
-        }
-        anyhow::bail!("No heating command")
+        let ctx = RuleEvaluationContext::new(snapshot, vec![]);
+        let decision = select_and_record(&target, &actions, &ctx, history)?
+            .ok_or_else(|| anyhow::anyhow!("No heating command"))?;
+        let Command::SetHeating(command) = decision.command else {
+            anyhow::bail!("Expected heating command")
+        };
+        assert_eq!(command.device, radiator);
+        Ok((command.target_state, decision.trigger_id))
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::automation::domain::action::{
+use crate::automation::action::{
     AutoTurnOff, BlockAutomation, Dehumidify, FollowDefaultSetting, FollowTargetHeatingDemand, HomeAction,
     InformDeviceState, InformWindowOpen, InitializeHeating, PauseHeatingForVentilation, PurifyAir, RemoteTurnOff,
     UserTriggerAction,

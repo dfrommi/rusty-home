@@ -84,7 +84,7 @@ TODO to adapt the window seasonally (longer in summer, shorter in winter).
 ## 3. Known issues / calibration TODOs
 
 - **Fixed dew-point threshold in the bedroom dehumidify rule is temperature-dependent.**
-  `app/src/automation/domain/action/dehumidify.rs` still uses an absolute 10.0/10.5 °C
+  `app/src/automation/action/dehumidify.rs` still uses an absolute 10.0/10.5 °C
   hysteresis, tuned for about 19 °C room temperature. User observation: in warmer weather,
   the rule can fire frequently even when the real-world mould risk is low. The weather
   conditions for this observation are not present currently, so it is not reproducible now.
@@ -112,6 +112,6 @@ moisture, so thresholds on it break when temperatures shift.
   `app/src/home_state/items/absolute_humidity.rs`, `app/src/home_state/items/dewpoint.rs`,
   `app/src/home_state/items/temperature.rs`, `app/src/home_state/items/relative_humidity.rs`,
   `app/src/home_state/items/risk_of_mould.rs`, and
-  `app/src/automation/domain/action/dehumidify.rs`.
+  `app/src/automation/action/dehumidify.rs`.
 
 Related: [apartment context](apartment.md), [home state](home-state.md), [heating control](heating-control.md).

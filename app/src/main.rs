@@ -1,15 +1,12 @@
 #![warn(dead_code_pub_in_binary)]
 
-use std::future::Future;
-
-use futures::future::select_all;
 use infrastructure::{EventBus, Mqtt, SQLiteDatabase};
-use tokio::task::{AbortHandle, JoinError, JoinHandle};
 
 use crate::automation::AutomationModule;
 use crate::command::CommandModule;
 use crate::frontends::remote::RemoteModule;
 use crate::home_state::HomeStateModule;
+use crate::runtime::spawn_app_task;
 use crate::settings::Settings;
 
 mod acl;
@@ -21,6 +18,7 @@ mod device_state;
 mod frontends;
 mod home_state;
 mod observability;
+mod runtime;
 mod settings;
 mod trigger;
 
@@ -28,7 +26,6 @@ struct Infrastructure {
     sqlite_database: SQLiteDatabase,
     mqtt_client: Mqtt,
 }
-type AppTask = (&'static str, JoinHandle<()>);
 
 #[tokio::main(flavor = "multi_thread")]
 #[allow(clippy::expect_used)]
@@ -45,12 +42,7 @@ pub async fn main() -> anyhow::Result<()> {
     let tasmota = client::TasmotaClient::new(mqtt, &settings.tasmota.event_topic);
     let z2m = client::Z2mClient::new(mqtt, &settings.z2m.event_topic);
     let lgtv = client::LgTvClient::new(mqtt, &settings.lgtv.base_topic);
-    let ha = client::HomeAssistantClient::new(
-        mqtt,
-        &settings.homeassistant.topic_event,
-        &settings.homeassistant.url,
-        &settings.homeassistant.token,
-    )?;
+    let ha = client::HomeAssistantClient::new(mqtt, &settings.homeassistant)?;
 
     let (thermostat_module, thermostat_reports, thermostat_device_ids) =
         acl::thermostat::ThermostatModule::new(z2m.clone()).await?;
@@ -62,8 +54,7 @@ pub async fn main() -> anyhow::Result<()> {
         &lgtv,
         ha.clone(),
         energy_meter_bus.subscribe(),
-        &settings.tado.url,
-        &settings.tado.home_id,
+        &settings.tado,
         settings.device_availability.clone(),
         infrastructure.sqlite_database.clone(),
         thermostat_reports,
@@ -86,15 +77,7 @@ pub async fn main() -> anyhow::Result<()> {
         device_state_module.client(),
     );
 
-    let command_module = CommandModule::new(
-        tasmota,
-        z2m.clone(),
-        lgtv,
-        ha.clone(),
-        &settings.nuki.url,
-        &settings.nuki.token,
-        thermostat_client,
-    );
+    let command_module = CommandModule::new(tasmota, z2m.clone(), lgtv, ha.clone(), &settings.nuki, thermostat_client);
 
     let automation_module =
         AutomationModule::new(home_state_module.subscribe(), command_module.client(), trigger_module.client());
@@ -126,7 +109,7 @@ pub async fn main() -> anyhow::Result<()> {
     bootstrap_monitoring.finish()?;
 
     tracing::info!("Starting main loop");
-    let mut tasks = vec![
+    let tasks = vec![
         spawn_app_task("device-state", async move {
             device_state_module.run().await;
         }),
@@ -154,14 +137,7 @@ pub async fn main() -> anyhow::Result<()> {
             remote_module.run().await;
         }),
     ];
-    let task_abort_handles = tasks
-        .iter()
-        .map(|(_, task_handle)| task_handle.abort_handle())
-        .collect::<Vec<_>>();
-
-    let (task_name, task_result) = wait_for_first_task_exit(&mut tasks).await;
-    abort_tasks(task_abort_handles);
-    handle_task_exit(task_name, task_result);
+    runtime::supervise(tasks).await
 }
 
 impl Infrastructure {
@@ -173,37 +149,5 @@ impl Infrastructure {
             sqlite_database,
             mqtt_client,
         })
-    }
-}
-
-fn spawn_app_task(name: &'static str, future: impl Future<Output = ()> + Send + 'static) -> AppTask {
-    (name, tokio::spawn(future))
-}
-
-async fn wait_for_first_task_exit(tasks: &mut [AppTask]) -> (&'static str, Result<(), JoinError>) {
-    let task_names = tasks.iter().map(|(name, _)| *name).collect::<Vec<_>>();
-    let task_handles = tasks.iter_mut().map(|(_, task_handle)| task_handle).collect::<Vec<_>>();
-    let (task_result, task_index, _remaining_tasks) = select_all(task_handles).await;
-    let task_name = task_names[task_index];
-
-    (task_name, task_result)
-}
-
-fn abort_tasks(tasks: Vec<AbortHandle>) {
-    for task in tasks {
-        task.abort();
-    }
-}
-
-fn handle_task_exit(task_name: &'static str, task_result: Result<(), JoinError>) -> ! {
-    tracing::error!(task_name, "Application task exited; shutting down remaining tasks");
-
-    match task_result {
-        Ok(()) => panic!("Application task {task_name} exited unexpectedly"),
-        Err(err) if err.is_panic() => {
-            tracing::error!(task_name, "Application task panicked");
-            std::panic::resume_unwind(err.into_panic());
-        }
-        Err(err) => panic!("Application task {task_name} was cancelled unexpectedly: {err}"),
     }
 }

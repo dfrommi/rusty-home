@@ -15,13 +15,13 @@ Priority, command-state classification, deduplication, and default-command behav
 
 ## Composition and source map
 
-The composition root is `app/src/main.rs`. See [context and Rust module structure](module-structure.md) for wiring conventions.
+The composition root is `app/src/main.rs`. `app/src/runtime.rs` supervises the application tasks. See [context and Rust module structure](module-structure.md) for wiring conventions.
 
 - `app/src/acl/`: stateful boundaries over difficult external device interfaces.
 - `app/src/device_state/mod.rs` and `state_service.rs`: input wiring, persistence, and events.
 - `app/src/trigger/mod.rs` and `service.rs`: user request lifecycle.
 - `app/src/home_state/mod.rs` and `calc/`: derivation and snapshots.
-- `app/src/automation/planner/`: resource evaluation and trigger bookkeeping.
+- `app/src/automation/planner.rs`: resource evaluation and trigger bookkeeping.
 - `app/src/command/service.rs` and `adapter/mod.rs`: execution decisions and dispatch.
 
 Related: [HomeKit](homekit.md), [remotes](remotes.md), [energy meters](energy-meter.md), [infrastructure](infrastructure.md), [observability](observability.md).

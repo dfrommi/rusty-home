@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use infrastructure::{CorrelationId, TraceContext};
 
 use crate::{
@@ -10,7 +8,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct StateSnapshot {
     timestamp: DateTime,
-    data: Arc<StateCalculationResult>,
+    data: StateCalculationResult,
     correlation_id: Option<CorrelationId>,
 }
 
@@ -18,7 +16,7 @@ impl Default for StateSnapshot {
     fn default() -> Self {
         StateSnapshot {
             timestamp: DateTime::now(),
-            data: Arc::new(StateCalculationResult::default()),
+            data: StateCalculationResult::default(),
             correlation_id: TraceContext::current().correlation_id(),
         }
     }
@@ -28,7 +26,7 @@ impl StateSnapshot {
     pub fn new(result: StateCalculationResult) -> Self {
         StateSnapshot {
             timestamp: result.timestamp(),
-            data: Arc::new(result),
+            data: result,
             correlation_id: TraceContext::current().correlation_id(),
         }
     }

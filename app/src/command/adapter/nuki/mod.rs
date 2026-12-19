@@ -10,15 +10,15 @@ pub struct NukiCommandExecutor {
 
 impl NukiCommandExecutor {
     #[allow(clippy::expect_used)]
-    pub fn new(bridge_url: &str, token: &str) -> Self {
+    pub fn new(settings: &crate::settings::NukiSettings) -> Self {
         let client = HttpClientConfig::new(None)
             .new_tracing_client()
             .expect("Error initializing HTTP client for Nuki Bridge");
 
         Self {
             client,
-            bridge_url: bridge_url.to_owned(),
-            token: token.to_owned(),
+            bridge_url: settings.url.clone(),
+            token: settings.token.clone(),
         }
     }
 

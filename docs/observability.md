@@ -135,7 +135,7 @@ Discover available label values: `gcx logs labels -d grafanacloud-logs -l <label
 
 ## Planning and Execution Traces
 
-The planning root is `plan_for_home` in `app/src/automation/planner/processor.rs`. Planning runs on snapshots and its regular timer; duration and child-span count must be measured from current traces, not assumed from a historical sample.
+The planning root is `plan_for_home` in `app/src/automation/planner.rs`. Planning runs on snapshots and its regular timer; duration and child-span count must be measured from current traces, not assumed from a historical sample.
 
 Resource spans override `otel.name` with the `CommandTarget` display. Action evaluation records `action` and `resource`. Command execution appears under `execute_command` in `app/src/command/service.rs` and records command type, target, state, source, user origin, and `outcome`.
 

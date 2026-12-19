@@ -78,7 +78,7 @@ impl<'a> Planner<'a> {
     }
 
     async fn run(self, activations: &mut ActivationHistory) -> Result<()> {
-        let resource_plans = crate::automation::domain::resource_plans();
+        let resource_plans = crate::automation::resource_plans();
         let mut active_trigger_ids = Vec::new();
 
         for (resource, rules) in &resource_plans {
@@ -221,7 +221,7 @@ fn evaluate_action(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::automation::domain::resource_plans;
+    use crate::automation::resource_plans;
 
     #[test]
     fn default_claim_is_visible_only_on_its_resource_in_the_next_run() -> Result<()> {

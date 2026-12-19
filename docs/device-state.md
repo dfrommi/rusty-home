@@ -28,6 +28,6 @@ Device mappings and domain translation live under `app/src/device_state/adapter/
 
 Availability records identify a source and item, and track last-seen time, update time, offline indication, and disabled status. Offline durations come from `DeviceAvailabilityConfig`, with per-source/item overrides. A repeated identical measurement can refresh availability without changing its state timestamp.
 
-Source: `app/src/device_state/availability_service.rs`, `app/src/device_state/mod.rs`. Metric interpretation is in [observability](observability.md).
+Source: `app/src/device_state/availability.rs`, `app/src/device_state/availability_service.rs`. Metric interpretation is in [observability](observability.md).
 
 Related: [home state](home-state.md), [core](core.md), [commands and automation](commands-and-automation.md), [LG WebOS](hardware/lg-webos.md), [energy meters](energy-meter.md).

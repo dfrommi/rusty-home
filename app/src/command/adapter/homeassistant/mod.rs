@@ -199,8 +199,15 @@ mod tests {
             .create_async()
             .await;
         let executor = HomeAssistantCommandExecutor::new(
-            HomeAssistantClient::new(&infrastructure::Mqtt::new("ha-test").await, "events", &server.url(), "token")
-                .unwrap(),
+            HomeAssistantClient::new(
+                &infrastructure::Mqtt::new("ha-test").await,
+                &crate::settings::HomeAssistantSettings {
+                    topic_event: "events".into(),
+                    url: server.url(),
+                    token: "token".into(),
+                },
+            )
+            .unwrap(),
         );
         executor
             .set_light_notification("light.hue_go", LightSignal::WindowOpened, true)

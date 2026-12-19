@@ -12,6 +12,8 @@ Bootstrap can replay periods before a new state had any data. During bootstrap, 
 
 Source: `app/src/home_state/mod.rs`, `app/src/home_state/calc/mod.rs`.
 
+`app/src/home_state/calc/result.rs` stores the calculated time series. `snapshot.rs` exposes the latest values to consumers.
+
 ## Providers and dependencies
 
 Each item has an identifier and a `DerivedStateProvider<ID, T>` implementation. `HomeStateValue` and the exhaustive provider dispatch live in `app/src/home_state/items/mod.rs`; generated ID and downcasting types follow [macro conventions](macros.md).

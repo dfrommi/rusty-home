@@ -29,21 +29,21 @@ Source: `app/src/command/service.rs`, `app/src/command/adapter/persistence.rs`, 
 
 ## Resource plans and rule results
 
-`resource_plans()` in `app/src/automation/domain/resource_plan.rs` associates each `CommandTarget` with a priority-ordered list of `HomeAction` rules. Confirm the target, insertion position, and interaction with user overrides and blocking rules before changing priority.
+`resource_plans()` in `app/src/automation/resource_plan.rs` associates each `CommandTarget` with a priority-ordered list of `HomeAction` rules. Confirm the target, insertion position, and interaction with user overrides and blocking rules before changing priority.
 
 Rules return `Skip`, `Execute(command)`, `ExecuteTrigger(command, trigger_id)`, or `ExecuteDefault`. An explicit command wins even if execution is later deduplicated. `ExecuteDefault` wins if the target provides a default command; otherwise evaluation continues. An evaluation error stops that resource plan. Each command-producing result produces one command, not a vector.
 
-`SimpleRule` suits a fixed command with boolean preconditions. `Rule` handles conditional output or other result variants. Read current trait definitions and `HomeAction` dispatch in `app/src/automation/domain/action/mod.rs`.
+`SimpleRule` suits a fixed command with boolean preconditions. `Rule` handles conditional output or other result variants. Read current trait definitions and `HomeAction` dispatch in `app/src/automation/action/mod.rs`.
 
 `ctx.last_activation(self)` returns the snapshot time when this action last won this target. The key combines the command target with the action's external ID, so a shared rule can have different histories on different resources. The automation loop keeps history in memory across plans. A win counts before dispatch, even if execution fails, is debounced, or is already reflected. Skipped, failed, and unreached rules do not update history.
 
 The planner updates trigger execution-start and expiry bookkeeping after evaluating plans. See [triggers](triggers.md).
 
-Source: `app/src/automation/planner/processor.rs`.
+Source: `app/src/automation/planner.rs`.
 
 ## Decision logic and tests
 
-Read state through `RuleEvaluationContext::current` or `current_dp`; use the latter when timestamps matter. `latest_trigger` exposes active triggers supplied to this evaluation context. Missing required state returns an error.
+See `app/src/automation/context.rs` for rule inputs. Read state through `RuleEvaluationContext::current` or `current_dp`; use the latter when timestamps matter. `latest_trigger` exposes active triggers supplied to this evaluation context. Missing required state returns an error.
 
 Use pure functions for non-trivial decisions where practical. Discuss thresholds, time windows, hysteresis, missing data, and overrides before implementing. Test intended behavior and boundary cases, not plain delegation. Hysteresis prevents rapid on/off switching; the local helper in `dehumidify.rs` is an example, not a shared API.
 

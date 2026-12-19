@@ -34,7 +34,8 @@ pub struct TadoIncomingDataSource {
 }
 
 impl TadoIncomingDataSource {
-    pub fn new(url: &str, home_id: &str) -> anyhow::Result<Self> {
+    pub fn new(settings: &crate::settings::TadoSettings) -> anyhow::Result<Self> {
+        let crate::settings::TadoSettings { url, home_id } = settings;
         let client = HttpClientConfig::new(None).new_tracing_client()?;
         let zone_states_url = format!("{}/api/v2/homes/{}/zoneStates", url, home_id);
         let zones_url = format!("{}/api/v2/homes/{}/zones", url, home_id);

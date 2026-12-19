@@ -43,14 +43,14 @@ pub struct HomeAssistantClient {
 }
 
 impl HomeAssistantClient {
-    pub fn new(mqtt: &Mqtt, event_topic: &str, url: &str, token: &str) -> anyhow::Result<Self> {
-        let client = HttpClientConfig::new(Some(token.to_owned())).new_tracing_client()?;
+    pub fn new(mqtt: &Mqtt, settings: &crate::settings::HomeAssistantSettings) -> anyhow::Result<Self> {
+        let client = HttpClientConfig::new(Some(settings.token.clone())).new_tracing_client()?;
 
         Ok(Self {
             mqtt: mqtt.clone(),
-            event_topic: event_topic.to_owned(),
+            event_topic: settings.topic_event.clone(),
             client,
-            base_url: url.to_owned(),
+            base_url: settings.url.clone(),
         })
     }
 
@@ -223,6 +223,18 @@ fn parse_hue_event(payload: &str) -> anyhow::Result<Option<HueEvent>> {
 mod tests {
     use super::*;
 
+    async fn test_client(url: String) -> HomeAssistantClient {
+        HomeAssistantClient::new(
+            &Mqtt::new("ha-test").await,
+            &crate::settings::HomeAssistantSettings {
+                topic_event: "events".into(),
+                url,
+                token: "token".into(),
+            },
+        )
+        .unwrap()
+    }
+
     #[test]
     fn unsupported_ha_event_payload_is_ignored() {
         let event = parse_ha_event_payload(r#"{"event_type":"call_service","event_data":{"domain":"light"}}"#).unwrap();
@@ -280,7 +292,7 @@ mod tests {
             .with_body(json!([state]).to_string())
             .create_async()
             .await;
-        let client = HomeAssistantClient::new(&Mqtt::new("ha-test").await, "events", &server.url(), "token").unwrap();
+        let client = test_client(server.url()).await;
         let result = client.get_current_state().await.unwrap();
         assert!(matches!(result[0].state, StateValue::Unavailable));
         states.assert_async().await;
@@ -310,7 +322,7 @@ mod tests {
             .expect(1)
             .create_async()
             .await;
-        let client = HomeAssistantClient::new(&Mqtt::new("ha-test").await, "events", &server.url(), "token").unwrap();
+        let client = test_client(server.url()).await;
         assert!(client.set_power("light", "light.hue_go", true).await.is_err());
         mock.assert_async().await;
     }

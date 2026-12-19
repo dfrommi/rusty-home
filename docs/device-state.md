@@ -14,7 +14,7 @@ Device state records measurements received from external systems. State collecti
 
 Source: `app/src/device_state/mod.rs`, `app/src/device_state/state_service.rs`, `app/src/device_state/adapter/db/`.
 
-SQLite history uses `device_state_tag.id`. Startup creates missing `(channel, name)` tags but does not migrate renamed IDs. For an existing installation upgrading to the new heating IDs, stop the app, back up the database, and run `sqlite3 -bail /path/to/database.sqlite < scripts/rename_heating_states.sql` **before** the first start. The script renames tags in place. If both old and new tags exist for an item, it rolls back rather than merge histories.
+SQLite history uses `device_state_tag.id`. Startup creates missing `(channel, name)` tags but does not migrate renamed IDs. When renaming a state, update the existing tag in place before starting the app. This preserves its ID and keeps its history accessible.
 
 ## Measurement wiring
 

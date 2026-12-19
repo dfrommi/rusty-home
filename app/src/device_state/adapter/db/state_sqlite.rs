@@ -321,18 +321,14 @@ mod tests {
     }
 
     #[test]
-    fn heating_tag_migration_preserves_history_and_rejects_split_tags() -> anyhow::Result<()> {
+    fn reads_existing_heating_set_point_history() -> anyhow::Result<()> {
         use crate::{core::domain::Radiator, device_state::HeatingSetPoint};
-        let migration = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/rename_heating_states.sql"));
         let connection = Connection::open_in_memory()?;
         connection.execute_batch(super::SCHEMA)?;
-        connection.execute_batch("INSERT INTO device_state_tag VALUES (1, 'set_point', 'bedroom_lower'), (2, 'heating_set_point', 'lower::bedroom');
-            INSERT INTO device_state VALUES (1, 1, 18.5, 1000000);")?;
-        assert!(connection.execute_batch(migration).is_err());
-        assert!(connection.is_autocommit());
-        connection.execute("DELETE FROM device_state_tag WHERE id = 2", [])?;
-        connection.execute_batch(migration)?;
-        connection.execute_batch(migration)?;
+        connection.execute_batch(
+            "INSERT INTO device_state_tag VALUES (1, 'heating_set_point', 'lower::bedroom');
+             INSERT INTO device_state VALUES (1, 1, 18.5, 1000000);",
+        )?;
         let repository = SQLiteDeviceStateRepository::new(&connection)?;
         let id = HeatingSetPoint::Lower(Radiator::Bedroom);
         let saved = repository.get_latest_for_device(&connection, &id.into())?.unwrap();

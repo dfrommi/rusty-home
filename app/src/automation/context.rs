@@ -8,9 +8,11 @@ use anyhow::Result;
 use infrastructure::TraceContext;
 use std::collections::HashMap;
 
+pub type ActionHistory = HashMap<ExternalId, DateTime>;
+
 #[derive(Clone)]
 pub struct RuleEvaluationContext {
-    activations: HashMap<ExternalId, DateTime>,
+    activations: ActionHistory,
     snapshot: StateSnapshot,
     active_triggers: HashMap<UserTriggerTarget, UserTriggerExecution>,
 }
@@ -29,7 +31,7 @@ impl RuleEvaluationContext {
         }
     }
 
-    pub fn with_activations(&self, activations: &HashMap<ExternalId, DateTime>) -> Self {
+    pub fn with_activations(&self, activations: &ActionHistory) -> Self {
         Self {
             activations: activations.clone(),
             ..self.clone()

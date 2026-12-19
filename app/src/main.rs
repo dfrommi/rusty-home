@@ -110,24 +110,12 @@ pub async fn main() -> anyhow::Result<()> {
 
     tracing::info!("Starting main loop");
     let tasks = vec![
-        spawn_app_task("device-state", async move {
-            device_state_module.run().await;
-        }),
-        spawn_app_task("automation", async move {
-            automation_module.run().await;
-        }),
-        spawn_app_task("home-state", async move {
-            home_state_module.run(initial_home_state).await;
-        }),
-        spawn_app_task("observability", async move {
-            observability_module.run().await;
-        }),
-        spawn_app_task("http-server", async move {
-            http_server_exec.await;
-        }),
-        spawn_app_task("thermostat", async move {
-            thermostat_module.run(thermostat_home_state_events).await;
-        }),
+        spawn_app_task("device-state", device_state_module.run()),
+        spawn_app_task("automation", automation_module.run()),
+        spawn_app_task("home-state", home_state_module.run(initial_home_state)),
+        spawn_app_task("observability", observability_module.run()),
+        spawn_app_task("http-server", http_server_exec),
+        spawn_app_task("thermostat", thermostat_module.run(thermostat_home_state_events)),
         spawn_app_task("homekit", async move {
             tracing::info!("Starting HomeKit runner");
             homekit_module.run().await;

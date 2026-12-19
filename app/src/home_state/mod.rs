@@ -1,8 +1,6 @@
 mod calc;
 mod items;
 
-use std::collections::HashMap;
-
 use anyhow::Context;
 
 pub use calc::{StateCalculationResult, StateSnapshot};
@@ -82,26 +80,24 @@ impl HomeStateModule {
         tokio::pin!(debounce_sleeper);
 
         loop {
+            // Only race cancellation-safe receives and the same pinned timer.
             tokio::select! {
-                //Collect state changes as many might come in short intervals
-                event = self.device_state_rx.recv() => if let Some(DeviceStateEvent::Changed(_)) = event {
-                    // Put debounce timer into the near future, expiration triggers calculation
-                    debounce_sleeper.as_mut().reset(Instant::now() + debounce_duration);
-                },
-
-                event = self.trigger_rx.recv() => if let Some(TriggerEvent::TriggerAdded) = event {
-                    state_result = self.update_context(state_result);
-                    //Schedule next regular update
-                    debounce_sleeper.as_mut().reset(Instant::now() + scheduled_duration);
-                },
-
-                // Debounce elapsed
-                () = &mut debounce_sleeper => {
-                    state_result = self.update_context(state_result);
-                    //Schedule next regular update
-                    debounce_sleeper.as_mut().reset(Instant::now() + scheduled_duration);
+                event = self.device_state_rx.recv() => {
+                    if let Some(DeviceStateEvent::Changed(_)) = event {
+                        debounce_sleeper.as_mut().reset(Instant::now() + debounce_duration);
+                    }
+                    continue;
                 }
+                event = self.trigger_rx.recv() => {
+                    if !matches!(event, Some(TriggerEvent::TriggerAdded)) {
+                        continue;
+                    }
+                }
+                () = &mut debounce_sleeper => {}
             }
+
+            state_result = self.update_context(state_result);
+            debounce_sleeper.as_mut().reset(Instant::now() + scheduled_duration);
         }
     }
 
@@ -109,20 +105,15 @@ impl HomeStateModule {
     fn update_context(&self, old_result: StateCalculationResult) -> StateCalculationResult {
         tracing::trace!("Updating home state context");
 
-        let old_dps: HashMap<HomeStateId, DataPoint<HomeStateValue>> = HomeStateId::variants()
-            .into_iter()
-            .filter_map(|id| old_result.get_latest(id).map(|dp| (id, dp.clone())))
-            .collect();
-
         let duration = self.duration.clone();
         let device_state = self.device_state.clone();
         let trigger_client = self.trigger_client.clone();
         let new_result = {
             let _span = tracing::trace_span!("calculate_next_result", parallel = !DateTime::is_shifted()).entered();
-            calculate_next_result(duration, old_result, device_state, trigger_client)
+            calculate_next_result(duration, old_result.clone(), device_state, trigger_client)
         };
 
-        self.emit_events(&new_result, old_dps);
+        self.emit_events(&new_result, &old_result);
 
         tracing::trace!("Completed update of home state context");
 
@@ -130,23 +121,17 @@ impl HomeStateModule {
     }
 
     #[tracing::instrument(skip_all)]
-    fn emit_events(
-        &self,
-        new_result: &StateCalculationResult,
-        latest_previous_dps: HashMap<HomeStateId, DataPoint<HomeStateValue>>,
-    ) {
+    fn emit_events(&self, new_result: &StateCalculationResult, old_result: &StateCalculationResult) {
         let new_snapshot = StateSnapshot::new(new_result.clone());
 
         for state in HomeStateId::variants() {
             if let Some(data_point) = new_snapshot.get(state) {
                 self.event_emitter.send(HomeStateEvent::Updated(data_point.clone()));
 
-                let is_different = match latest_previous_dps.get(&state) {
-                    Some(previous) => previous.value != data_point.value,
-                    None => true,
-                };
-
-                if is_different {
+                if old_result
+                    .get_latest(state)
+                    .is_none_or(|previous| previous.value != data_point.value)
+                {
                     self.event_emitter.send(HomeStateEvent::Changed(data_point));
                 }
             }

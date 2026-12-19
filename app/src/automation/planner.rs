@@ -3,13 +3,12 @@ use infrastructure::TraceContext;
 use std::collections::HashMap;
 use tracing::Instrument;
 
-use crate::automation::{HomeAction, RuleEvaluationContext, RuleResult};
+use crate::automation::{HomeAction, RuleEvaluationContext, RuleResult, context::ActionHistory};
 use crate::command::{Command, CommandClient, CommandExecutionResult, CommandTarget};
 use crate::core::{id::ExternalId, time::DateTime};
 use crate::home_state::StateSnapshot;
 use crate::trigger::{TriggerClient, UserTriggerId};
 
-type ActionHistory = HashMap<ExternalId, DateTime>;
 pub type ActivationHistory = HashMap<CommandTarget, ActionHistory>;
 
 pub struct Decision {

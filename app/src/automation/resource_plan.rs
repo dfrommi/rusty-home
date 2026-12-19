@@ -13,7 +13,7 @@ use crate::home_state::FanActivity;
 use crate::trigger::{Door, OnOffDevice, UserTriggerTarget};
 
 /// Single source of truth: what controls each device and in what order.
-/// Rules are listed in priority order per resource — first non-Skip wins.
+/// The first rule to produce a command wins. The global default is appended below.
 pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
     let mut plan: Vec<(CommandTarget, Vec<HomeAction>)> = vec![
         // --- Power devices ---
@@ -129,9 +129,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
     ];
 
     for (_, rules) in &mut plan {
-        if !matches!(rules.last(), Some(HomeAction::FollowDefaultSetting(_))) {
-            rules.push(FollowDefaultSetting::GlobalDefault.into());
-        }
+        rules.push(FollowDefaultSetting::GlobalDefault.into());
     }
 
     plan

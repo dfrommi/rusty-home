@@ -58,36 +58,12 @@ pub fn calculate_next_result(
     trigger_client: TriggerClient,
 ) -> StateCalculationResult {
     // FIXED_NOW is a Tokio task-local and is not inherited by Rayon workers.
-    calculate_next_result_with_parallelism(
-        keep,
-        current,
-        device_state_client,
-        trigger_client,
-        parallel_calculation_enabled(),
-    )
-}
-
-fn parallel_calculation_enabled() -> bool {
-    !DateTime::is_shifted()
-}
-
-fn calculate_next_result_with_parallelism(
-    keep: Duration,
-    current: StateCalculationResult,
-    device_state_client: DeviceStateClient,
-    trigger_client: TriggerClient,
-    parallel: bool,
-) -> StateCalculationResult {
+    let parallel = !DateTime::is_shifted();
     let start_time = t!(now);
-    let cutoff = start_time - keep.clone();
+    let cutoff = start_time - keep;
     let ctx = StateCalculationContext::new(device_state_client, trigger_client, current);
     let ids = HomeStateId::variants();
-    let data = if parallel {
-        let _span = tracing::trace_span!("collect_home_state_data", state_count = ids.len()).entered();
-        calculate_state_data(&ctx, &ids, cutoff, true)
-    } else {
-        calculate_state_data(&ctx, &ids, cutoff, false)
-    };
+    let data = calculate_state_data(&ctx, &ids, cutoff, parallel);
 
     StateCalculationResult::new(start_time, data)
 }
@@ -107,6 +83,7 @@ fn calculate_state_data(
     };
 
     if parallel {
+        let _span = tracing::trace_span!("collect_home_state_data", state_count = ids.len()).entered();
         ids.par_iter().filter_map(calculate).collect()
     } else {
         ids.iter().filter_map(calculate).collect()

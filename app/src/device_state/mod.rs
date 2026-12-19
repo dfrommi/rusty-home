@@ -44,7 +44,6 @@ pub enum DeviceStateEvent {
     Changed(#[allow(dead_code)] DataPoint<DeviceStateValue>),
 }
 
-//Trait would be better, but no dyn support for async fn makes it too cumbersome
 #[derive(Clone)]
 pub struct DeviceStateClient {
     service: Arc<DeviceStateService>,
@@ -52,8 +51,7 @@ pub struct DeviceStateClient {
 }
 
 pub struct DeviceStateModule {
-    service: Arc<DeviceStateService>,
-    availability_service: Arc<DeviceAvailabilityService>,
+    client: DeviceStateClient,
     event_bus: EventBus<DeviceStateEvent>,
     tasmota_ds: TasmotaIncomingDataSource,
     z2m_ds: Z2mIncomingDataSource,
@@ -89,8 +87,7 @@ impl DeviceStateModule {
 
         let client = DeviceStateClient::new(sqlite_database, availability_config, &event_bus)?;
         Ok(DeviceStateModule {
-            service: client.service,
-            availability_service: client.availability_service,
+            client,
             event_bus,
             tasmota_ds,
             z2m_ds,
@@ -103,10 +100,7 @@ impl DeviceStateModule {
     }
 
     pub fn client(&self) -> DeviceStateClient {
-        DeviceStateClient {
-            service: self.service.clone(),
-            availability_service: self.availability_service.clone(),
-        }
+        self.client.clone()
     }
 
     pub fn subscribe(&self) -> EventListener<DeviceStateEvent> {
@@ -123,7 +117,7 @@ impl DeviceStateModule {
         items.extend(self.energy_meter_ds.availability_items());
         items.extend(self.tado_ds.availability_items());
 
-        self.availability_service.initialize(items)
+        self.client.availability_service.initialize(items)
     }
 
     pub async fn run(mut self) {
@@ -151,12 +145,12 @@ impl DeviceStateModule {
         for update in updates {
             match update {
                 adapter::IncomingData::StateValue(data_point) => {
-                    if let Err(error) = self.service.handle_state_update(data_point) {
+                    if let Err(error) = self.client.service.handle_state_update(data_point) {
                         tracing::error!("Error saving device state update: {error:#}");
                     }
                 }
                 adapter::IncomingData::ItemAvailability(device_availability) => {
-                    if let Err(error) = self.availability_service.handle_update(device_availability) {
+                    if let Err(error) = self.client.availability_service.handle_update(device_availability) {
                         tracing::error!("Error saving device availability update: {error:#}");
                     }
                 }

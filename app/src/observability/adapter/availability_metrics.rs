@@ -1,45 +1,38 @@
 use crate::{core::time::DateTime, device_state::DeviceAvailabilityStatus};
 
-use super::{Metric, MetricId, MetricLabel, MetricsAdapter};
+use super::{Metric, MetricId, MetricLabel};
 
-pub struct AvailabilityMetricsAdapter;
+pub fn to_metrics(status: DeviceAvailabilityStatus) -> Vec<Metric> {
+    let labels = vec![MetricLabel::Variant(status.item), MetricLabel::Source(status.source)];
 
-impl MetricsAdapter<DeviceAvailabilityStatus> for AvailabilityMetricsAdapter {
-    fn to_metrics(&self, status: DeviceAvailabilityStatus) -> Vec<Metric> {
-        let labels = vec![
-            MetricLabel::Variant(status.item.clone()),
-            MetricLabel::Source(status.source.clone()),
-        ];
+    let timestamp = DateTime::now();
 
-        let timestamp = DateTime::now();
-
-        vec![
-            Metric {
-                id: MetricId {
-                    name: "device_last_seen_seconds".to_string(),
-                    labels: labels.clone(),
-                },
-                value: status.last_seen_ago.as_secs_f64(),
-                timestamp,
+    vec![
+        Metric {
+            id: MetricId {
+                name: "device_last_seen_seconds".to_string(),
+                labels: labels.clone(),
             },
-            Metric {
-                id: MetricId {
-                    name: "device_offline".to_string(),
-                    labels: labels.clone(),
-                },
-                value: if status.is_offline { 1.0 } else { 0.0 },
-                timestamp,
+            value: status.last_seen_ago.as_secs_f64(),
+            timestamp,
+        },
+        Metric {
+            id: MetricId {
+                name: "device_offline".to_string(),
+                labels: labels.clone(),
             },
-            Metric {
-                id: MetricId {
-                    name: "device_disabled".to_string(),
-                    labels,
-                },
-                value: if status.disabled { 1.0 } else { 0.0 },
-                timestamp,
+            value: if status.is_offline { 1.0 } else { 0.0 },
+            timestamp,
+        },
+        Metric {
+            id: MetricId {
+                name: "device_disabled".to_string(),
+                labels,
             },
-        ]
-    }
+            value: if status.disabled { 1.0 } else { 0.0 },
+            timestamp,
+        },
+    ]
 }
 
 #[cfg(test)]
@@ -50,7 +43,7 @@ mod tests {
 
     #[test]
     fn exports_disabled_state_as_a_stable_metric() {
-        let metrics = AvailabilityMetricsAdapter.to_metrics(DeviceAvailabilityStatus {
+        let metrics = to_metrics(DeviceAvailabilityStatus {
             source: "Tasmota".to_string(),
             item: "removed".to_string(),
             last_seen_ago: t!(1 hours),

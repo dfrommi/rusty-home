@@ -94,63 +94,20 @@ impl UserTriggerAction {
 fn into_command(trigger: &UserTrigger) -> Option<Command> {
     use crate::command::*;
 
-    match trigger.clone() {
-        UserTrigger::DevicePower {
-            device: OnOffDevice::BedroomAirPurifier,
-            on,
-        } => Some(
-            SetPower {
-                device: PowerToggle::BedroomAirPurifier,
-                power_on: on,
-            }
-            .into(),
-        ),
-        UserTrigger::DevicePower {
-            device: OnOffDevice::InfraredHeater,
-            on,
-        } => Some(
-            SetPower {
-                device: PowerToggle::InfraredHeater,
-                power_on: on,
-            }
-            .into(),
-        ),
-        UserTrigger::DevicePower {
-            device: OnOffDevice::Dehumidifier,
-            on,
-        } => Some(
-            SetPower {
-                device: PowerToggle::Dehumidifier,
-                power_on: on,
-            }
-            .into(),
-        ),
-        UserTrigger::DevicePower {
-            device: OnOffDevice::LivingRoomTvEnergySaving,
-            on,
-        } => Some(
-            SetEnergySaving {
-                device: EnergySavingDevice::LivingRoomTv,
-                on,
-            }
-            .into(),
-        ),
-        UserTrigger::DevicePower {
-            device: OnOffDevice::LivingRoomTvAmbilight,
-            on,
-        } => Some(
-            SetPower {
-                device: PowerToggle::LivingRoomTvAmbilight,
-                power_on: on,
-            }
-            .into(),
-        ),
+    match trigger {
+        UserTrigger::DevicePower { device, on } => Some(power_command(device, *on)),
         UserTrigger::FanSpeed { fan, airflow } => {
             let device = match fan {
                 FanActivity::BedroomDehumidifier => Fan::BedroomDehumidifier,
                 FanActivity::LivingRoomAirPurifier => Fan::LivingRoomAirPurifier,
             };
-            Some(ControlFan { device, speed: airflow }.into())
+            Some(
+                ControlFan {
+                    device,
+                    speed: airflow.clone(),
+                }
+                .into(),
+            )
         }
         UserTrigger::Heating { .. } => {
             tracing::info!("Heating state trigger handled elsewhere, skipping");
@@ -167,10 +124,48 @@ fn into_command(trigger: &UserTrigger) -> Option<Command> {
     }
 }
 
+fn power_command(device: &OnOffDevice, on: bool) -> Command {
+    use crate::command::{EnergySavingDevice, PowerToggle, SetEnergySaving, SetPower};
+
+    let device = match device {
+        OnOffDevice::BedroomAirPurifier => PowerToggle::BedroomAirPurifier,
+        OnOffDevice::InfraredHeater => PowerToggle::InfraredHeater,
+        OnOffDevice::Dehumidifier => PowerToggle::Dehumidifier,
+        OnOffDevice::LivingRoomTvAmbilight => PowerToggle::LivingRoomTvAmbilight,
+        OnOffDevice::LivingRoomTvEnergySaving => {
+            return SetEnergySaving {
+                device: EnergySavingDevice::LivingRoomTv,
+                on,
+            }
+            .into();
+        }
+    };
+    SetPower { device, power_on: on }.into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::command::{BuzzDoor, Lock, PowerToggle, SetPower};
+    use crate::command::{BuzzDoor, EnergySavingDevice, Lock, PowerToggle, SetEnergySaving, SetPower};
+
+    #[test]
+    fn tv_energy_saving_trigger_changes_energy_saving_not_power() {
+        let command = into_command(&UserTrigger::DevicePower {
+            device: OnOffDevice::LivingRoomTvEnergySaving,
+            on: true,
+        });
+        assert_eq!(
+            command,
+            Some(
+                SetEnergySaving {
+                    device: EnergySavingDevice::LivingRoomTv,
+                    on: true
+                }
+                .into()
+            )
+        );
+    }
+
     #[test]
     fn building_door_trigger_maps_to_one_shot_buzz_command() {
         let command = into_command(&UserTrigger::OpenDoor { door: Door::Building });

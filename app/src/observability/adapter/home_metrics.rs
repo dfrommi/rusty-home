@@ -5,106 +5,102 @@ use crate::{
     t,
 };
 
-pub struct HomeMetricsAdapter;
+pub fn to_metrics(dp: DataPoint<HomeStateValue>) -> Vec<Metric> {
+    let home_state_id = HomeStateId::from(&dp.value);
+    let timestamp = dp.timestamp;
 
-impl super::MetricsAdapter<DataPoint<HomeStateValue>> for HomeMetricsAdapter {
-    fn to_metrics(&self, dp: DataPoint<HomeStateValue>) -> Vec<Metric> {
-        let home_state_id = HomeStateId::from(&dp.value);
-        let timestamp = dp.timestamp;
+    let default_with = |v: f64| {
+        vec![Metric {
+            id: MetricId::from(&home_state_id),
+            timestamp,
+            value: v,
+        }]
+    };
 
-        let default_with = |v: f64| {
-            vec![Metric {
-                id: MetricId::from(&home_state_id),
-                timestamp,
-                value: v,
-            }]
-        };
-
-        match dp.value {
-            HomeStateValue::AbsoluteHumidity(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::AllergenIndex(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::ColdAirComingIn(_, v) => default_with(v.into()),
-            HomeStateValue::CompletionTime(_, v) => default_with(v.unix_millis() as f64),
-            HomeStateValue::DewPoint(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::FeltTemperature(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::IsRunning(_, v) => default_with(v.into()),
-            HomeStateValue::Occupancy(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::Opened(_, v) => default_with(v.into()),
-            HomeStateValue::ParticulateMatter(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::Resident(_, v) => default_with(v.into()),
-            HomeStateValue::RiskOfMould(_, v) => default_with(v.into()),
-            HomeStateValue::Ventilation(_, v) => default_with(v.into()),
-            HomeStateValue::EnergySaving(_, v) => default_with(v.into()),
-            HomeStateValue::FanActivity(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::ValveOpening(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::HeatingActive(_, v)
-            | HomeStateValue::HeatingPermitted(_, v)
-            | HomeStateValue::HeatingRequired(_, v) => default_with(v.into()),
-            HomeStateValue::PowerAvailable(_, v) => default_with(v.into()),
-            HomeStateValue::Presence(_, v) => default_with(v.into()),
-            HomeStateValue::RelativeHumidity(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::ThermostatSetPoint(_, v) | HomeStateValue::HeatingSetPoint(_, v) => {
-                vec![
-                    Metric {
-                        id: metric_id(&home_state_id, "min", vec![]),
-                        timestamp,
-                        value: f64::from(v.from()),
-                    },
-                    Metric {
-                        id: metric_id(&home_state_id, "max", vec![]),
-                        timestamp,
-                        value: f64::from(v.to()),
-                    },
-                ]
-            }
-            HomeStateValue::Temperature(_, v) => default_with(f64::from(&v)),
-            HomeStateValue::TemperatureChange(_, v) => [
-                ("1m", t!(1 minutes)),
-                ("10m", t!(10 minutes)),
-                ("15m", t!(15 minutes)),
-                ("1h", t!(1 hours)),
+    match dp.value {
+        HomeStateValue::AbsoluteHumidity(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::AllergenIndex(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::ColdAirComingIn(_, v) => default_with(v.into()),
+        HomeStateValue::CompletionTime(_, v) => default_with(v.unix_millis() as f64),
+        HomeStateValue::DewPoint(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::FeltTemperature(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::IsRunning(_, v) => default_with(v.into()),
+        HomeStateValue::Occupancy(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::Opened(_, v) => default_with(v.into()),
+        HomeStateValue::ParticulateMatter(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::Resident(_, v) => default_with(v.into()),
+        HomeStateValue::RiskOfMould(_, v) => default_with(v.into()),
+        HomeStateValue::Ventilation(_, v) => default_with(v.into()),
+        HomeStateValue::EnergySaving(_, v) => default_with(v.into()),
+        HomeStateValue::FanActivity(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::ValveOpening(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::HeatingActive(_, v)
+        | HomeStateValue::HeatingPermitted(_, v)
+        | HomeStateValue::HeatingRequired(_, v) => default_with(v.into()),
+        HomeStateValue::PowerAvailable(_, v) => default_with(v.into()),
+        HomeStateValue::Presence(_, v) => default_with(v.into()),
+        HomeStateValue::RelativeHumidity(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::ThermostatSetPoint(_, v) | HomeStateValue::HeatingSetPoint(_, v) => {
+            vec![
+                Metric {
+                    id: metric_id(&home_state_id, "min", vec![]),
+                    timestamp,
+                    value: f64::from(v.from()),
+                },
+                Metric {
+                    id: metric_id(&home_state_id, "max", vec![]),
+                    timestamp,
+                    value: f64::from(v.to()),
+                },
             ]
-            .into_iter()
-            .map(|(suffix, duration)| Metric {
-                id: metric_id(&home_state_id, suffix, vec![]),
-                timestamp,
-                value: f64::from(v.per(duration)),
-            })
-            .collect(),
+        }
+        HomeStateValue::Temperature(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::TemperatureChange(_, v) => [
+            ("1m", t!(1 minutes)),
+            ("10m", t!(10 minutes)),
+            ("15m", t!(15 minutes)),
+            ("1h", t!(1 hours)),
+        ]
+        .into_iter()
+        .map(|(suffix, duration)| Metric {
+            id: metric_id(&home_state_id, suffix, vec![]),
+            timestamp,
+            value: f64::from(v.per(duration)),
+        })
+        .collect(),
 
-            HomeStateValue::ValveOpeningAdjustment(_, v) => {
-                use crate::home_state::AdjustmentDirection::*;
-                let value = match v {
-                    MustIncrease => 2.0,
-                    ShouldIncrease => 1.0,
-                    MustDecrease => -2.0,
-                    ShouldDecrease => -1.0,
-                    MustOff => -4.0,
-                    Hold => 0.0,
-                };
+        HomeStateValue::ValveOpeningAdjustment(_, v) => {
+            use crate::home_state::AdjustmentDirection::*;
+            let value = match v {
+                MustIncrease => 2.0,
+                ShouldIncrease => 1.0,
+                MustDecrease => -2.0,
+                ShouldDecrease => -1.0,
+                MustOff => -4.0,
+                Hold => 0.0,
+            };
 
-                default_with(value)
-            }
-            HomeStateValue::TargetHeatingMode(_, v) => {
-                //::variants not possible because of manual parameters
-                let modes_and_values = vec![
-                    ("energy_saving", v == HeatingMode::EnergySaving),
-                    ("comfort", v == HeatingMode::Comfort),
-                    ("sleep", v == HeatingMode::Sleep),
-                    ("away", v == HeatingMode::Away),
-                    ("manual", matches!(v, HeatingMode::Manual(_, _))),
-                    ("off", matches!(v, HeatingMode::Off(_))),
-                ];
+            default_with(value)
+        }
+        HomeStateValue::TargetHeatingMode(_, v) => {
+            //::variants not possible because of manual parameters
+            let modes_and_values = vec![
+                ("energy_saving", v == HeatingMode::EnergySaving),
+                ("comfort", v == HeatingMode::Comfort),
+                ("sleep", v == HeatingMode::Sleep),
+                ("away", v == HeatingMode::Away),
+                ("manual", matches!(v, HeatingMode::Manual(_, _))),
+                ("off", matches!(v, HeatingMode::Off(_))),
+            ];
 
-                modes_and_values
-                    .into_iter()
-                    .map(|(mode, value)| Metric {
-                        id: metric_id(&home_state_id, "", vec![MetricLabel::EnumVariant(mode.to_string())]),
-                        timestamp,
-                        value: if value { 1.0 } else { 0.0 },
-                    })
-                    .collect()
-            }
+            modes_and_values
+                .into_iter()
+                .map(|(mode, value)| Metric {
+                    id: metric_id(&home_state_id, "", vec![MetricLabel::EnumVariant(mode.to_string())]),
+                    timestamp,
+                    value: if value { 1.0 } else { 0.0 },
+                })
+                .collect()
         }
     }
 }
@@ -143,7 +139,6 @@ mod tests {
     use crate::{
         core::{domain::Radiator, unit::Percent},
         home_state::ValveOpening,
-        observability::adapter::MetricsAdapter,
     };
 
     #[test]
@@ -152,7 +147,7 @@ mod tests {
             HomeStateValue::ValveOpening(ValveOpening::Configured(Radiator::Bedroom), Percent(35.0)),
             t!(now),
         );
-        let metrics = HomeMetricsAdapter.to_metrics(dp.clone());
+        let metrics = to_metrics(dp.clone());
 
         assert_eq!(metrics.len(), 1);
         assert_eq!(metrics[0].id.name, "valve_opening");

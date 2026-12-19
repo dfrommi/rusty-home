@@ -5,29 +5,20 @@ use crate::{
 
 use super::{Metric, MetricId, MetricLabel};
 
-pub struct DeviceMetricsAdapter;
-
-impl super::MetricsAdapter<DataPoint<DeviceStateValue>> for DeviceMetricsAdapter {
-    fn to_metrics(&self, dp: DataPoint<DeviceStateValue>) -> Vec<Metric> {
-        let base_metric: Metric = dp.clone().into();
-        let state: DeviceStateId = dp.value.into();
-
-        let mut metrics = vec![base_metric.clone()];
-        let derived = derived_metrics(&base_metric, state);
-        metrics.extend(derived);
-
-        metrics
-    }
-}
-
-impl From<DataPoint<DeviceStateValue>> for Metric {
-    fn from(dp: DataPoint<DeviceStateValue>) -> Self {
-        let id = DeviceStateId::from(&dp.value);
-        Metric {
-            id: MetricId::from(&id),
-            value: (&dp.value).into(),
-            timestamp: dp.timestamp,
-        }
+pub fn to_metrics(dp: DataPoint<DeviceStateValue>) -> Vec<Metric> {
+    let state = DeviceStateId::from(&dp.value);
+    let metric = Metric {
+        id: MetricId::from(&state),
+        value: (&dp.value).into(),
+        timestamp: dp.timestamp,
+    };
+    if let DeviceStateId::TotalRadiatorConsumption(consumption) = state {
+        let mut scaled = metric.clone();
+        scaled.id.name.push_str("_scaled");
+        scaled.value *= consumption.scaling_factor();
+        vec![metric, scaled]
+    } else {
+        vec![metric]
     }
 }
 
@@ -42,19 +33,6 @@ impl From<&DeviceStateId> for MetricId {
             labels: tags,
         }
     }
-}
-
-fn derived_metrics(metric: &Metric, state: DeviceStateId) -> Vec<Metric> {
-    let mut metrics = Vec::new();
-
-    if let DeviceStateId::TotalRadiatorConsumption(consumption) = state {
-        let mut scaled_metric = metric.clone();
-        scaled_metric.id.name = format!("{}_scaled", metric.id.name);
-        scaled_metric.value = metric.value * consumption.scaling_factor();
-        metrics.push(scaled_metric);
-    }
-
-    metrics
 }
 
 pub fn get_tags_for_device(id: &DeviceStateId) -> Vec<MetricLabel> {
@@ -110,5 +88,27 @@ fn friendly_name(state: &DeviceStateId) -> Option<&'static str> {
             TotalEnergyConsumption::RoomOfRequirementsMonitor => "Monitor",
         }),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{core::unit::HeatingUnit, device_state::TotalRadiatorConsumption, t};
+
+    #[test]
+    fn radiator_exports_raw_and_scaled_readings_with_the_same_labels() {
+        let radiator = TotalRadiatorConsumption::Bedroom;
+        let reading = DeviceStateValue::TotalRadiatorConsumption(radiator, HeatingUnit(100.0));
+        let metrics = to_metrics(DataPoint::new(reading, t!(now)));
+        let [raw, scaled] = metrics.as_slice() else {
+            panic!("expected two readings")
+        };
+        assert_eq!(raw.id.name, "device_total_radiator_consumption");
+        assert_eq!(raw.value, 100.0);
+        assert_eq!(scaled.id.name, "device_total_radiator_consumption_scaled");
+        assert_eq!(scaled.id.labels, raw.id.labels);
+        assert_eq!(scaled.timestamp, raw.timestamp);
+        assert_eq!(scaled.value, 100.0 * radiator.scaling_factor());
     }
 }

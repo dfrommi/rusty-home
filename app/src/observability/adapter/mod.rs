@@ -7,10 +7,6 @@ use super::domain::*;
 
 use crate::core::id::ExternalId;
 
-pub trait MetricsAdapter<T> {
-    fn to_metrics(&self, item: T) -> Vec<Metric>;
-}
-
 pub fn get_common_tags(external_id: &ExternalId) -> Vec<MetricLabel> {
     let variant_name = external_id.variant_name();
 

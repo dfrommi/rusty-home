@@ -16,9 +16,9 @@ rusty-home ──OTLP/gRPC──▶ otel-collector ──▶ Grafana Cloud ─�
                                 │                            grafanacloud-prom
                                 └── docker_stats receiver ▶ container_* metrics
 
-DeviceStateEvent ──▶ DeviceMetricsAdapter ──▶ VictoriaRepository ──POST──▶ VictoriaMetrics (5y)
-HomeStateEvent   ──▶ HomeMetricsAdapter   ──▶ VictoriaRepository ──POST──▶   "prometheus" container
-                                                                             bf2qorruxhon4d
+DeviceStateEvent ──▶ device_metrics::to_metrics ──▶ VictoriaRepository ──POST──▶ VictoriaMetrics (5y)
+HomeStateEvent   ──▶ home_metrics::to_metrics   ──▶ VictoriaRepository ──POST──▶   "prometheus" container
+                                                                                   bf2qorruxhon4d
 
 zigbee2mqtt ──Docker Loki driver──▶ grafanacloud-logs (direct, with custom label pipeline)
 ```
@@ -55,7 +55,7 @@ Ignore: `grafanacloud-knowledgegraph`, `grafanacloud-k6`, `grafanacloud-graphite
 
 ## Metric Naming Conventions
 
-Metrics are created by two adapters. Use `gcx metrics labels -d bf2qorruxhon4d -l __name__` to discover the current set.
+Device, home-state and availability conversions each have a `to_metrics` function. Use `gcx metrics labels -d bf2qorruxhon4d -l __name__` to discover the current set.
 
 ### Device metrics (`device_*`)
 
@@ -63,7 +63,7 @@ Device-state metrics use the `device_{type_name}` naming pattern. Common labels 
 
 ### Availability metrics
 
-`AvailabilityMetricsAdapter` in `app/src/observability/adapter/availability_metrics.rs` polls `item_availability` every 60s.
+`ObservabilityModule` polls device availability every 60 seconds. `app/src/observability/adapter/availability_metrics.rs` converts each record to three metrics.
 
 | Metric | Type | Labels | Description |
 | --- | --- | --- | --- |
@@ -81,7 +81,7 @@ Home-state metric names use the state type name. Common labels follow the device
 
 ### Buffering
 
-`app/src/observability/mod.rs` batches up to 500 metrics. It checks for a 15-second elapsed flush after a selected event or poll wakes the loop; there is no dedicated 15-second timer, so buffered metrics can wait until the next event or poll. Device-state polls run every 30 seconds and availability polls every 60 seconds. Timestamps are normalized to `now` when buffered rather than preserving the incoming state timestamp.
+`MetricBatch` in `app/src/observability/mod.rs` flushes when the buffer reaches 500 metrics. A failed push keeps the batch for retry on the next wake-up. It checks for a 15-second elapsed flush after a selected event or poll wakes the loop; there is no dedicated 15-second timer, so buffered metrics can wait until the next event or poll. Device-state polls run every 30 seconds and availability polls every 60 seconds. Timestamps are normalized to `now` when buffered rather than preserving the incoming state timestamp.
 
 ### Infra metrics (`grafanacloud-prom`)
 

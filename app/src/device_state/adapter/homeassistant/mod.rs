@@ -19,7 +19,6 @@ use crate::core::unit::{
 use crate::device_state::DeviceStateValue;
 
 use crate::core::DeviceConfig;
-use std::sync::Mutex;
 
 const AVAILABILITY_SOURCE: &str = "HA";
 
@@ -51,7 +50,7 @@ pub struct HomeAssistantIncomingDataSource {
     listener: StateChanges,
     config: DeviceConfig<HaChannel>,
     initial_load: Option<Vec<StateChangedEvent>>,
-    comfee_cache: Mutex<HashMap<FanActivity, ComfeeFanCache>>,
+    comfee_cache: HashMap<FanActivity, ComfeeFanCache>,
 }
 
 impl HomeAssistantIncomingDataSource {
@@ -63,7 +62,7 @@ impl HomeAssistantIncomingDataSource {
             listener,
             config,
             initial_load: None,
-            comfee_cache: Mutex::new(HashMap::new()),
+            comfee_cache: HashMap::new(),
         })
     }
 }
@@ -91,7 +90,7 @@ impl IncomingDataSource for HomeAssistantIncomingDataSource {
 
             tracing::debug!("Received HomeAssistant event for devices {}: {:?}", device_id, channels);
 
-            return Some(parse_configured_channels(device_id, channels, &msg, &self.comfee_cache));
+            return Some(parse_configured_channels(device_id, channels, &msg, &mut self.comfee_cache));
         }
     }
 }
@@ -119,7 +118,7 @@ fn parse_configured_channels(
     device_id: &str,
     channels: &[HaChannel],
     msg: &StateChangedEvent,
-    comfee_cache: &Mutex<HashMap<FanActivity, ComfeeFanCache>>,
+    comfee_cache: &mut HashMap<FanActivity, ComfeeFanCache>,
 ) -> Vec<IncomingData> {
     let mut incoming_data = vec![];
 
@@ -157,7 +156,7 @@ fn parse_ha_channel(
     ha_value: &str,
     attributes: &HashMap<String, serde_json::Value>,
     timestamp: DateTime,
-    comfee_cache: &Mutex<HashMap<FanActivity, ComfeeFanCache>>,
+    comfee_cache: &mut HashMap<FanActivity, ComfeeFanCache>,
 ) -> anyhow::Result<Option<IncomingData>> {
     let dp: Option<IncomingData> = match channel.clone() {
         HaChannel::AllergenIndex(channel) => Some(
@@ -220,12 +219,12 @@ fn parse_ha_channel(
                 _ => bail!("Unknown fan speed value: {:?}", preset_mode),
             };
 
-            update_comfee_state(comfee_cache, channel, ComfeeFanUpdate::FanSpeed(fan_speed), timestamp)?
+            update_comfee_state(comfee_cache, channel, ComfeeFanUpdate::FanSpeed(fan_speed), timestamp)
         }
         HaChannel::ComfeeDehumidifierFanPowerState(channel) => {
             let on = ha_value == "on";
 
-            update_comfee_state(comfee_cache, channel, ComfeeFanUpdate::Powered(on), timestamp)?
+            update_comfee_state(comfee_cache, channel, ComfeeFanUpdate::Powered(on), timestamp)
         }
         HaChannel::PhilipsAirPurifierFan(channel) => Some(
             DataPoint::new(
@@ -282,21 +281,18 @@ enum ComfeeFanUpdate {
 }
 
 fn update_comfee_state(
-    comfee_cache: &Mutex<HashMap<FanActivity, ComfeeFanCache>>,
+    comfee_cache: &mut HashMap<FanActivity, ComfeeFanCache>,
     channel: FanActivity,
     update: ComfeeFanUpdate,
     timestamp: DateTime,
-) -> anyhow::Result<Option<IncomingData>> {
+) -> Option<IncomingData> {
     tracing::info!(
         "Trying to update Comfee state for channel {:?} with update {:?}",
         channel,
         update
     );
 
-    let mut cache = comfee_cache
-        .lock()
-        .map_err(|e| anyhow::anyhow!("Error locking Comfee cache: {:?}", e))?;
-    let state = cache.entry(channel).or_default();
+    let state = comfee_cache.entry(channel).or_default();
 
     tracing::info!("Current Comfee state for channel {:?} is {:?}", channel, state);
 
@@ -305,7 +301,7 @@ fn update_comfee_state(
         ComfeeFanUpdate::Powered(on) => state.powered = Some(on),
     }
 
-    let dp = match (state.powered, state.fan_speed.clone()) {
+    match (state.powered, state.fan_speed.clone()) {
         (Some(false), Some(_)) => {
             tracing::info!("Comfee fan is powered off, setting airflow to Off");
             Some(DataPoint::new(DeviceStateValue::FanActivity(channel, FanAirflow::Off), timestamp).into())
@@ -321,9 +317,7 @@ fn update_comfee_state(
             )
         }
         _ => None,
-    };
-
-    Ok(dp)
+    }
 }
 
 fn to_item_availability(new_state: &StateChangedEvent) -> IncomingData {
@@ -383,13 +377,28 @@ mod tests {
     }
 
     #[test]
+    fn comfee_combines_power_and_speed_reports_and_remembers_speed_when_off() -> anyhow::Result<()> {
+        let mut cache = HashMap::new();
+        let fan = FanActivity::BedroomDehumidifier;
+        let speed = HaChannel::ComfeeDehumidifierFanSpeed(fan);
+        let power = HaChannel::ComfeeDehumidifierFanPowerState(fan);
+        let attributes = HashMap::from([("preset_mode".into(), json!("Medium"))]);
+        assert!(parse_ha_channel(&speed, "on", &attributes, t!(now), &mut cache)?.is_none());
+        for (value, expected) in [("off", FanAirflow::Off), ("on", FanAirflow::Forward(FanSpeed::Medium))] {
+            let update = parse_ha_channel(&power, value, &HashMap::new(), t!(now), &mut cache)?.unwrap();
+            assert_eq!(extract_state_value(update), DeviceStateValue::FanActivity(fan, expected));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn parses_allergen_index() {
         let value = parse_ha_channel(
             &HaChannel::AllergenIndex(AllergenIndex::LivingRoom),
             "7",
             &HashMap::new(),
             t!(now),
-            &Mutex::new(HashMap::new()),
+            &mut HashMap::new(),
         )
         .unwrap()
         .unwrap();
@@ -407,7 +416,7 @@ mod tests {
             "3.25",
             &HashMap::new(),
             t!(now),
-            &Mutex::new(HashMap::new()),
+            &mut HashMap::new(),
         )
         .unwrap()
         .unwrap();
@@ -427,7 +436,7 @@ mod tests {
             "140.0",
             &HashMap::from([("unit_of_measurement".to_string(), json!("min"))]),
             now,
-            &Mutex::new(HashMap::new()),
+            &mut HashMap::new(),
         )
         .unwrap()
         .unwrap();
@@ -451,7 +460,7 @@ mod tests {
                 state,
                 &HashMap::new(),
                 t!(now),
-                &Mutex::new(HashMap::new()),
+                &mut HashMap::new(),
             )
             .unwrap()
             .unwrap();
@@ -471,7 +480,7 @@ mod tests {
             "sensor.test",
             &[HaChannel::Powered(PowerAvailable::LivingRoomNotificationLight)],
             &event,
-            &Mutex::new(HashMap::new()),
+            &mut HashMap::new(),
         );
 
         assert!(state_values(&items).is_empty());
@@ -494,7 +503,7 @@ mod tests {
                 HaChannel::Powered(PowerAvailable::LivingRoomNotificationLight),
             ],
             &event,
-            &Mutex::new(HashMap::new()),
+            &mut HashMap::new(),
         );
 
         assert_eq!(
@@ -565,7 +574,7 @@ mod tests {
             "on",
             &attributes,
             t!(now),
-            &Mutex::new(HashMap::new()),
+            &mut HashMap::new(),
         )
         .unwrap()
         .unwrap();

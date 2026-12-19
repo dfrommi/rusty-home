@@ -14,6 +14,8 @@ An ACL is not an automation layer. It does not replace home-state calculation, r
 - External room-temperature synchronization.
 - Per-radiator serialization of outbound writes.
 
+The ACL subscribes to exact radiator topics. It uses `app/src/client/z2m.rs` to publish device-specific payloads to `/set`. The shared client does not decide when or what to write.
+
 Commands first require a successfully parsed report for that radiator. The cache is not filled from persisted device state and starts empty after application restart. No state is updated optimistically after MQTT publish; only a Z2M report changes the cache.
 
 A bounded channel sends each parsed report to the device-state adapter. Channel backpressure stops report processing if device state cannot keep up. `app/src/device_state/adapter/thermostat.rs` translates reports into the existing persisted device-state values and availability records.

@@ -1,90 +1,44 @@
 mod config;
 
+use crate::client::z2m;
 use crate::{
     core::DeviceConfig,
     trigger::{DualButtonPress, RemoteTrigger, RemoteTriggerTarget},
 };
-use infrastructure::{Mqtt, MqttInMessage, MqttSubscription};
-use serde::Deserialize;
 
 pub struct Z2mRemoteIncomingDataSource {
     device_config: DeviceConfig<RemoteTriggerTarget>,
-    mqtt_receiver: MqttSubscription,
+    actions: z2m::Actions,
 }
 
 impl Z2mRemoteIncomingDataSource {
-    #[allow(clippy::expect_used)]
-    pub async fn new(mqtt_client: &Mqtt, event_topic: &str) -> Self {
-        let mqtt_receiver = mqtt_client
-            .subscribe(event_topic, "#")
-            .await
-            .expect("Error subscribing to MQTT topic");
-
-        Self {
-            device_config: DeviceConfig::new(&config::default_z2m_remote_config()),
-            mqtt_receiver,
-        }
+    pub async fn new(client: &z2m::Z2mClient) -> anyhow::Result<Self> {
+        let device_config = DeviceConfig::new(&config::default_z2m_remote_config());
+        let actions = client.subscribe_actions().await?.for_devices(device_config.keys());
+        Ok(Self { device_config, actions })
     }
 
     pub async fn recv_multi(&mut self) -> Option<Vec<RemoteTrigger>> {
         loop {
-            let msg = self.mqtt_receiver.recv().await?;
-
-            let Some(device_id) = self.device_id(&msg) else {
+            let event = self.actions.recv().await?;
+            let Some(targets) = self.device_config.get_optional(&event.device_id) else {
                 continue;
             };
-
-            let Some(targets) = self.device_config.get_optional(&device_id) else {
+            let Some(button_press) = parse_button_press(&event.action) else {
                 continue;
             };
-
-            match self.parse_triggers(msg.payload, targets) {
-                Ok(Some(triggers)) => return Some(triggers),
-                Ok(None) => continue,
-                Err(e) => {
-                    tracing::error!("Error parsing Z2M remote payload for {}: {:?}", device_id, e);
-                }
-            }
+            return Some(
+                targets
+                    .iter()
+                    .filter_map(|target| match target {
+                        RemoteTriggerTarget::BedroomDoorRemote => {
+                            Some(RemoteTrigger::BedroomDoorRemote(button_press.clone()))
+                        }
+                        RemoteTriggerTarget::BedframeRemote => None,
+                    })
+                    .collect(),
+            );
         }
-    }
-
-    fn device_id(&self, msg: &MqttInMessage) -> Option<String> {
-        if msg.topic.ends_with("/set") {
-            return None;
-        }
-
-        Some(msg.topic.clone())
-    }
-
-    fn parse_triggers(
-        &self,
-        payload: String,
-        targets: &[RemoteTriggerTarget],
-    ) -> anyhow::Result<Option<Vec<RemoteTrigger>>> {
-        #[derive(Deserialize)]
-        struct Payload {
-            action: Option<String>,
-        }
-
-        let payload: Payload = serde_json::from_str(&payload)?;
-
-        let Some(action) = payload.action else {
-            return Ok(None);
-        };
-
-        let Some(button_press) = parse_button_press(action.as_str()) else {
-            return Ok(None);
-        };
-
-        let triggers = targets
-            .iter()
-            .filter_map(|target| match target {
-                RemoteTriggerTarget::BedroomDoorRemote => Some(RemoteTrigger::BedroomDoorRemote(button_press.clone())),
-                RemoteTriggerTarget::BedframeRemote => None,
-            })
-            .collect::<Vec<_>>();
-
-        Ok(Some(triggers))
     }
 }
 

@@ -16,6 +16,7 @@ fn subscription_id(filter: &str) -> u32 {
     (hasher.finish() % MAX_ID + 1) as u32
 }
 
+#[derive(Clone)]
 pub struct Mqtt {
     client: MqttClient,
 }

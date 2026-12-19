@@ -15,4 +15,4 @@ A tool now runs on the TV and emits state over MQTT. Rusty Home subscribes under
 
 Rusty Home sends commands on `command/energySaving` (`auto` or `off`) and `command/piccap/power` (`ON` or `OFF`).
 
-The TV-side tool name and deployment configuration are not recorded in this repository. Rusty Home topic handling is in `app/src/device_state/adapter/lgtv/mod.rs` and `app/src/command/adapter/lgtv/mod.rs`.
+The TV-side tool name and deployment configuration are not recorded in this repository. Rusty Home handles topics and payloads in `app/src/client/lgtv.rs`. Device state and command keep separate adapters under their respective `adapter/lgtv/` directories.

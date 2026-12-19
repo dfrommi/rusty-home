@@ -1,14 +1,13 @@
 use super::metrics::{CommandMetric, CommandTargetSystem};
-use infrastructure::MqttSender;
-use serde_json::json;
+use crate::client::Z2mClient;
 
 pub struct Z2mCommandExecutor {
-    sender: MqttSender,
+    client: Z2mClient,
 }
 
 impl Z2mCommandExecutor {
-    pub fn new(mqtt_sender: MqttSender) -> Self {
-        Self { sender: mqtt_sender }
+    pub fn new(client: Z2mClient) -> Self {
+        Self { client }
     }
 
     fn record_executed(&self, device_id: &str) {
@@ -20,19 +19,7 @@ impl Z2mCommandExecutor {
     }
 
     pub async fn set_power(&self, device_id: &str, power_on: bool) -> anyhow::Result<()> {
-        let set_topic = format!("{}/set", device_id);
-        let power_state = if power_on { "ON" } else { "OFF" };
-
-        self.sender
-            .send_transient(
-                set_topic,
-                json!({
-                     "state": power_state,
-                })
-                .to_string(),
-            )
-            .await?;
-
+        self.client.set_power(device_id, power_on).await?;
         self.record_executed(device_id);
         Ok(())
     }

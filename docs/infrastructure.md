@@ -11,4 +11,6 @@ Cross-cutting infrastructure services. Separate crate at `lib/infrastructure/`.
 - **MQTT publishing**: senders use the same `mqtt5` client and request QoS 2. During an outage, the crate can queue outgoing messages in memory. A successful send can mean queued, not broker-confirmed. This queue does not survive an application restart.
 - **Event bus**: lagged subscribers skip missed messages and return `None` — the channel logs a warning but does not crash. Lagged messages are lost.
 
+To check downstream client subscriptions and command routing, start an isolated local broker (for example, `mosquitto -p 18883`). Run `RUSTY_HOME_TEST_MQTT_PORT=18883 cargo test cloned_clients_receive_independent_typed_events -- --ignored`. This test publishes synthetic messages under `test/` on loopback.
+
 Run `cargo test -p infrastructure --test mqtt -- --ignored` for the isolated Mosquitto tests. Each test requires Docker and binds a random loopback port.

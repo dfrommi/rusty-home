@@ -1,44 +1,27 @@
 mod config;
 
+use crate::client::homeassistant::{HomeAssistantClient, HueEvents};
 use crate::{
     core::DeviceConfig,
     trigger::{DimmerSwitchButtonPress, RemoteTrigger, RemoteTriggerTarget},
 };
-use infrastructure::{Mqtt, MqttInMessage, MqttSubscription};
-use serde::Deserialize;
 
 pub struct HomeAssistantRemoteIncomingDataSource {
     device_config: DeviceConfig<RemoteTriggerTarget>,
-    mqtt_receiver: MqttSubscription,
+    events: HueEvents,
 }
 
 impl HomeAssistantRemoteIncomingDataSource {
-    #[allow(clippy::expect_used)]
-    pub async fn new(mqtt_client: &Mqtt, event_topic: &str) -> Self {
-        let mqtt_receiver = mqtt_client
-            .subscribe(event_topic, "")
-            .await
-            .expect("Error subscribing to Home Assistant MQTT topic");
-
-        Self {
+    pub async fn new(client: &HomeAssistantClient) -> anyhow::Result<Self> {
+        Ok(Self {
             device_config: DeviceConfig::new(&config::default_ha_remote_config()),
-            mqtt_receiver,
-        }
+            events: client.subscribe_hue_events().await?,
+        })
     }
 
     pub async fn recv_multi(&mut self) -> Option<Vec<RemoteTrigger>> {
         loop {
-            let msg = self.mqtt_receiver.recv().await?;
-
-            let event = match parse_event(&msg) {
-                Ok(Some(event)) => event,
-                Ok(None) => continue,
-                Err(e) => {
-                    tracing::error!("Error parsing Home Assistant remote payload: {:?}", e);
-                    continue;
-                }
-            };
-
+            let event = self.events.recv().await?;
             let Some(targets) = self.device_config.get_optional(&event.device_id) else {
                 continue;
             };
@@ -60,41 +43,6 @@ impl HomeAssistantRemoteIncomingDataSource {
             );
         }
     }
-}
-
-#[derive(Debug)]
-struct HomeAssistantRemoteEvent {
-    device_id: String,
-    event_type: String,
-    subtype: u8,
-}
-
-fn parse_event(msg: &MqttInMessage) -> anyhow::Result<Option<HomeAssistantRemoteEvent>> {
-    #[derive(Deserialize)]
-    struct Payload {
-        event_type: String,
-        event_data: serde_json::Value,
-    }
-
-    #[derive(Deserialize)]
-    struct EventData {
-        id: String,
-        r#type: String,
-        subtype: u8,
-    }
-
-    let payload: Payload = serde_json::from_str(&msg.payload)?;
-
-    if payload.event_type != "hue_event" {
-        return Ok(None);
-    }
-
-    let event_data: EventData = serde_json::from_value(payload.event_data)?;
-    Ok(Some(HomeAssistantRemoteEvent {
-        device_id: event_data.id,
-        event_type: event_data.r#type,
-        subtype: event_data.subtype,
-    }))
 }
 
 fn parse_button_press(event_type: &str, subtype: u8) -> Option<DimmerSwitchButtonPress> {
@@ -127,35 +75,6 @@ fn to_hold(button_press: DimmerSwitchButtonPress) -> DimmerSwitchButtonPress {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn message(payload: &str) -> MqttInMessage {
-        MqttInMessage {
-            topic: "".to_string(),
-            payload: payload.to_string(),
-        }
-    }
-
-    #[test]
-    fn parses_hue_event() {
-        let event = parse_event(&message(
-            r#"{"event_type":"hue_event","event_data":{"id":"dimmer_bett_button","type":"initial_press","subtype":4}}"#,
-        ))
-        .unwrap();
-
-        let event = event.unwrap();
-        assert_eq!(event.device_id, "dimmer_bett_button");
-        assert_eq!(event.event_type, "initial_press");
-        assert_eq!(event.subtype, 4);
-    }
-
-    #[test]
-    fn ignores_non_hue_events() {
-        assert!(
-            parse_event(&message(r#"{"event_type":"state_changed","event_data":{}}"#))
-                .unwrap()
-                .is_none()
-        );
-    }
 
     #[test]
     fn maps_initial_press_to_single_button_press() {

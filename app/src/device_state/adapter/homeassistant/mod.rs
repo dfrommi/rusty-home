@@ -1,21 +1,15 @@
 mod config;
 
-use infrastructure::{Mqtt, MqttSubscription};
-use serde::Deserialize;
-
-use anyhow::{Context, bail};
-use infrastructure::HttpClientConfig;
-use reqwest_middleware::ClientWithMiddleware;
-
+use crate::client::homeassistant::{HomeAssistantClient, StateChangedEvent, StateChanges, StateValue};
 use crate::device_state::adapter::{IncomingData, IncomingDataSource};
 use crate::device_state::{
     AllergenIndex, CompletionTime, DeviceAvailability, DeviceAvailabilityItem, FanActivity, IsRunning, LightLevel,
     ParticulateMatter, PowerAvailable, Presence, RelativeHumidity, Temperature,
 };
+use anyhow::bail;
 use std::collections::HashMap;
 
 use crate::core::time::{DateTime, Duration};
-use serde::Deserializer;
 use serde_json::Value;
 
 use crate::core::timeseries::DataPoint;
@@ -52,57 +46,21 @@ pub enum HaChannel {
     HomeConnectIsRunning(IsRunning),
 }
 
-#[derive(Deserialize, Debug)]
-pub struct StateChangedEvent {
-    pub entity_id: String,
-    pub state: StateValue,
-    pub last_changed: DateTime,
-    pub last_updated: DateTime,
-    pub attributes: HashMap<String, Value>,
-}
-
-#[derive(Debug)]
-pub enum StateValue {
-    Available(String),
-    Unavailable,
-}
-
-//TODO can deserialization of event be in the adapter?
-impl<'de> Deserialize<'de> for StateValue {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let value = String::deserialize(deserializer)?;
-        match value.as_str() {
-            "unavailable" => Ok(StateValue::Unavailable),
-            _ => Ok(StateValue::Available(value)),
-        }
-    }
-}
-
 pub struct HomeAssistantIncomingDataSource {
-    client: HaHttpClient,
-    listener: HaMqttClient,
+    client: HomeAssistantClient,
+    listener: StateChanges,
     config: DeviceConfig<HaChannel>,
     initial_load: Option<Vec<StateChangedEvent>>,
     comfee_cache: Mutex<HashMap<FanActivity, ComfeeFanCache>>,
 }
 
 impl HomeAssistantIncomingDataSource {
-    pub async fn new(mqtt: &Mqtt, event_topic: &str, url: &str, token: &str) -> anyhow::Result<Self> {
+    pub async fn new(client: HomeAssistantClient) -> anyhow::Result<Self> {
         let config = DeviceConfig::new(&config::default_ha_state_config());
-        let rx = mqtt
-            .subscribe(event_topic, "")
-            .await
-            .context("Error subscribing to Home Assistant MQTT topic")?;
-
-        let mqtt_client = HaMqttClient::new(rx);
-        let http_client = HaHttpClient::new(url, token).context("Error creating HA HTTP client")?;
-
+        let listener = client.subscribe_state_changes().await?;
         Ok(Self {
-            client: http_client,
-            listener: mqtt_client,
+            client,
+            listener,
             config,
             initial_load: None,
             comfee_cache: Mutex::new(HashMap::new()),
@@ -379,82 +337,6 @@ fn to_item_availability(new_state: &StateChangedEvent) -> IncomingData {
     .into()
 }
 
-#[derive(Debug, Clone)]
-pub struct HaHttpClient {
-    client: ClientWithMiddleware,
-    base_url: String,
-}
-
-impl HaHttpClient {
-    pub fn new(url: &str, token: &str) -> anyhow::Result<Self> {
-        let client = HttpClientConfig::new(Some(token.to_owned())).new_tracing_client()?;
-
-        Ok(Self {
-            client,
-            base_url: url.to_owned(),
-        })
-    }
-}
-
-impl HaHttpClient {
-    pub async fn get_current_state(&self) -> anyhow::Result<Vec<StateChangedEvent>> {
-        let response = self.client.get(format!("{}/api/states", self.base_url)).send().await?;
-
-        response
-            .json::<Vec<StateChangedEvent>>()
-            .await
-            .context("Error getting all states")
-    }
-}
-
-pub struct HaMqttClient {
-    state_rx: MqttSubscription,
-}
-
-impl HaMqttClient {
-    pub fn new(rx: MqttSubscription) -> Self {
-        Self { state_rx: rx }
-    }
-}
-
-impl HaMqttClient {
-    pub async fn recv(&mut self) -> Option<StateChangedEvent> {
-        loop {
-            let Some(msg) = self.state_rx.recv().await else {
-                tracing::error!("Error parsing MQTT message: channel closed");
-                return None;
-            };
-
-            match parse_ha_event_payload(&msg.payload) {
-                Ok(Some(event)) => return Some(event),
-                Ok(None) => tracing::trace!("Received unsupported event: {:?}", msg.payload),
-                Err(e) => tracing::error!("Error parsing MQTT message: {}", e),
-            }
-        }
-    }
-}
-
-fn parse_ha_event_payload(payload: &str) -> anyhow::Result<Option<StateChangedEvent>> {
-    match serde_json::from_str::<HaEvent>(payload)? {
-        HaEvent::StateChanged { new_state: event, .. } => Ok(Some(event)),
-        HaEvent::Unknown(_) => Ok(None),
-    }
-}
-
-#[derive(Deserialize, Debug)]
-#[serde(tag = "event_type", content = "event_data")]
-pub enum HaEvent {
-    #[serde(rename = "state_changed")]
-    StateChanged {
-        #[allow(dead_code)]
-        entity_id: String,
-        new_state: StateChangedEvent,
-    },
-
-    #[serde(untagged)]
-    Unknown(#[allow(dead_code)] serde_json::Value),
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -626,18 +508,6 @@ mod tests {
         let availabilities = availabilities(&items);
         assert_eq!(availabilities.len(), 2);
         assert!(availabilities.iter().all(|availability| !availability.marked_offline));
-    }
-
-    #[test]
-    fn unsupported_ha_event_payload_is_ignored() {
-        let event = parse_ha_event_payload(r#"{"event_type":"call_service","event_data":{"domain":"light"}}"#).unwrap();
-
-        assert!(event.is_none());
-    }
-
-    #[test]
-    fn malformed_ha_event_payload_is_an_error() {
-        assert!(parse_ha_event_payload("not json").is_err());
     }
 
     #[test]

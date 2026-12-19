@@ -22,7 +22,7 @@ Identifiers and value types live in `app/src/device_state/domain/`. `StateEnumDe
 
 A new measurement type must support numeric storage conversion and database reconstruction as well as adapter parsing. A new device for an existing measurement normally needs an identifier variant and adapter mapping, not another measurement type.
 
-Adapter configuration and parsing live under `app/src/device_state/adapter/`; `app/src/device_state/mod.rs` shows the current adapter wiring. Inspect the selected adapter's channel and payload definitions before changing it. Confirm physical IDs, payload fields, units, and timestamp provenance with the user rather than inferring them from another device.
+Device mappings and domain translation live under `app/src/device_state/adapter/`. See `app/src/device_state/mod.rs` for wiring and `app/src/client/` for shared protocol definitions. Inspect both the channel and the payload before changing a mapping. Confirm physical IDs, payload fields, units, and timestamp provenance with the user rather than inferring them from another device.
 
 ## Availability is separate from value history
 

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
+use crate::client::Z2mClient;
 use anyhow::Context;
-use infrastructure::MqttSender;
 use tokio::sync::{Mutex, RwLock, mpsc};
 
 use crate::core::{domain::Radiator, unit::DegreeCelsius};
@@ -12,16 +12,16 @@ use super::{
 };
 
 pub struct ThermostatService {
-    sender: MqttSender,
+    z2m: Z2mClient,
     states: RwLock<HashMap<Radiator, ThermostatReport>>,
     operation_locks: HashMap<Radiator, Mutex<()>>,
     report_sender: mpsc::Sender<ThermostatReport>,
 }
 
 impl ThermostatService {
-    pub fn new(sender: MqttSender, report_sender: mpsc::Sender<ThermostatReport>) -> Self {
+    pub fn new(z2m: Z2mClient, report_sender: mpsc::Sender<ThermostatReport>) -> Self {
         Self {
-            sender,
+            z2m,
             states: RwLock::new(HashMap::new()),
             operation_locks: Radiator::variants()
                 .iter()
@@ -81,7 +81,7 @@ impl ThermostatService {
             return Ok(ThermostatUpdate::AlreadyReflected);
         }
 
-        send_target(&self.sender, radiator, &target).await?;
+        send_target(&self.z2m, radiator, &target).await?;
         Ok(ThermostatUpdate::Sent)
     }
     pub async fn set_external_temperature(&self, radiator: Radiator, temperature: DegreeCelsius) -> anyhow::Result<()> {
@@ -91,7 +91,7 @@ impl ThermostatService {
             .context("Missing thermostat operation lock")?;
         let _guard = operation.lock().await;
 
-        send_external_temperature(&self.sender, radiator, temperature).await
+        send_external_temperature(&self.z2m, radiator, temperature).await
     }
 }
 
@@ -150,7 +150,7 @@ mod tests {
         // Leave the client disconnected so writes only enter its offline queue.
         let mqtt = infrastructure::Mqtt::new("thermostat-test").await;
         let (tx, _rx) = mpsc::channel(3);
-        let service = ThermostatService::new(mqtt.sender("test"), tx);
+        let service = ThermostatService::new(Z2mClient::new(&mqtt, "test"), tx);
         let radiator = Radiator::Kitchen;
         let target = heat_target();
         service.handle_report(report(Some("idle"), 19.5)).await?;

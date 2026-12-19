@@ -1,8 +1,5 @@
 # Remote Frontend
 
-Handles remote control triggers from Zigbee2MQTT devices.
+The remote frontend subscribes to Zigbee2MQTT actions and Home Assistant `hue_event` messages independently of device state. The clients in `app/src/client/` handle the wire formats. The adapters in `app/src/frontends/remote/adapter/` map device IDs and button presses to triggers. `RemoteService` sends them to `TriggerClient`.
 
-Data flow: MQTT (Z2M action events) → Z2mRemoteIncomingDataSource → RemoteService → TriggerClient.
-
-Unrecognized action values are silently skipped; JSON parse errors are logged.
-
+The remote adapter restricts `subscribe_actions()` to configured devices. The subscription skips `/set` topics and unrelated devices before decoding actions. The Home Assistant client filters out other event types before decoding Hue data. Unknown button actions are ignored. Parse errors are logged and reception continues.

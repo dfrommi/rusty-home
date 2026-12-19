@@ -5,7 +5,8 @@ mod sync;
 
 use std::sync::Arc;
 
-use infrastructure::{EventListener, Mqtt};
+use crate::client::Z2mClient;
+use infrastructure::EventListener;
 use tokio::sync::mpsc;
 
 pub use domain::{ThermostatReport, ThermostatTarget, ThermostatUpdate};
@@ -30,13 +31,10 @@ pub struct ThermostatClient {
 }
 
 impl ThermostatModule {
-    pub async fn new(
-        mqtt: &Mqtt,
-        z2m_event_topic: &str,
-    ) -> anyhow::Result<(Self, mpsc::Receiver<ThermostatReport>, Vec<String>)> {
-        let adapter = Z2mThermostatAdapter::new(mqtt, z2m_event_topic).await?;
+    pub async fn new(z2m: Z2mClient) -> anyhow::Result<(Self, mpsc::Receiver<ThermostatReport>, Vec<String>)> {
+        let adapter = Z2mThermostatAdapter::new(&z2m).await?;
         let (report_sender, report_receiver) = mpsc::channel(64);
-        let service = Arc::new(ThermostatService::new(adapter.sender.clone(), report_sender));
+        let service = Arc::new(ThermostatService::new(z2m, report_sender));
 
         Ok((Self { adapter, service }, report_receiver, Z2mThermostatAdapter::device_ids()))
     }

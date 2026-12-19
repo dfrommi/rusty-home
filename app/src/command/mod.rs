@@ -4,11 +4,11 @@ mod service;
 
 pub use domain::*;
 
+use crate::client::{HomeAssistantClient, LgTvClient, TasmotaClient, Z2mClient};
 use std::sync::Arc;
 
 use adapter::CommandDispatcher;
 use adapter::CommandExecutionRepository;
-use infrastructure::Mqtt;
 pub use service::CommandExecutionResult;
 use service::CommandService;
 
@@ -24,22 +24,19 @@ pub struct CommandClient {
 }
 
 impl CommandModule {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        mqtt_client: &Mqtt,
-        tasmota_event_topic: &str,
-        z2m_event_topic: &str,
-        lgtv_base_topic: &str,
-        ha_url: &str,
-        ha_token: &str,
+        tasmota: TasmotaClient,
+        z2m: Z2mClient,
+        lgtv: LgTvClient,
+        ha_client: HomeAssistantClient,
         nuki_url: &str,
         nuki_token: &str,
         thermostat: ThermostatClient,
     ) -> Self {
-        let tasmota_executor = adapter::TasmotaCommandExecutor::new(mqtt_client.sender(tasmota_event_topic));
-        let ha_executor = adapter::HomeAssistantCommandExecutor::new(ha_url, ha_token);
-        let z2m_executor = adapter::Z2mCommandExecutor::new(mqtt_client.sender(z2m_event_topic));
-        let lgtv_executor = adapter::LgTvCommandExecutor::new(mqtt_client.sender(lgtv_base_topic));
+        let tasmota_executor = adapter::TasmotaCommandExecutor::new(tasmota);
+        let ha_executor = adapter::HomeAssistantCommandExecutor::new(ha_client);
+        let z2m_executor = adapter::Z2mCommandExecutor::new(z2m);
+        let lgtv_executor = adapter::LgTvCommandExecutor::new(lgtv);
         let nuki_executor = adapter::NukiCommandExecutor::new(nuki_url, nuki_token);
 
         let thermostat_executor = adapter::ThermostatCommandExecutor::new(thermostat);

@@ -7,12 +7,11 @@ use crate::device_state::{
 
 use crate::core::DeviceConfig;
 
+use crate::client::tasmota::{TasmotaClient, Telemetry, TelemetrySubscription, TelemetryValue};
 use crate::core::timeseries::DataPoint;
 use crate::core::unit::{KiloWattHours, Watt};
 use crate::device_state::DeviceStateValue;
 use crate::t;
-use anyhow::{Context, bail};
-use infrastructure::{Mqtt, MqttInMessage, MqttSubscription};
 
 const AVAILABILITY_SOURCE: &str = "Tasmota";
 
@@ -24,20 +23,16 @@ pub enum TasmotaChannel {
 
 pub struct TasmotaIncomingDataSource {
     device_config: DeviceConfig<TasmotaChannel>,
-    mqtt_receiver: MqttSubscription,
+    telemetry: TelemetrySubscription,
 }
 
 impl TasmotaIncomingDataSource {
-    pub async fn new(mqtt_client: &Mqtt, event_topic: &str) -> anyhow::Result<Self> {
+    pub async fn new(client: &TasmotaClient) -> anyhow::Result<Self> {
         let config = DeviceConfig::new(&config::default_tasmota_state_config());
-        let rx = mqtt_client
-            .subscribe_all(event_topic, &["tele/+/SENSOR", "stat/+/POWER"])
-            .await
-            .context("Error subscribing to Tasmota MQTT topics")?;
 
         Ok(Self {
             device_config: config,
-            mqtt_receiver: rx,
+            telemetry: client.subscribe_telemetry().await?,
         })
     }
 }
@@ -52,13 +47,8 @@ impl IncomingDataSource for TasmotaIncomingDataSource {
 
     async fn recv_multi(&mut self) -> Option<Vec<IncomingData>> {
         loop {
-            let msg = self.mqtt_receiver.recv().await?;
-
-            let Some(topic) = parse_tasmota_topic(&msg.topic) else {
-                continue;
-            };
-
-            let device_id = topic.device_id();
+            let msg = self.telemetry.recv().await?;
+            let device_id = &msg.device_id;
             let Some(channels) = self.device_config.get_optional(device_id) else {
                 continue;
             };
@@ -69,143 +59,44 @@ impl IncomingDataSource for TasmotaIncomingDataSource {
 
             tracing::debug!("Received Tasmota event for devices {}: {:?}", device_id, channels);
 
-            return Some(parse_configured_channels(&topic, channels, &msg));
+            return Some(parse_configured_channels(channels, &msg));
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TasmotaTopic<'a> {
-    Sensor { device_id: &'a str },
-    Power { device_id: &'a str },
-}
-
-impl TasmotaTopic<'_> {
-    fn device_id(&self) -> &str {
-        match self {
-            Self::Sensor { device_id } | Self::Power { device_id } => device_id,
-        }
-    }
-}
-
-fn parse_tasmota_topic(topic: &str) -> Option<TasmotaTopic<'_>> {
-    if let Some(rest) = topic.strip_prefix("tele/") {
-        rest.strip_suffix("/SENSOR")
-            .map(|device_id| TasmotaTopic::Sensor { device_id })
-    } else if let Some(rest) = topic.strip_prefix("stat/") {
-        rest.strip_suffix("/POWER")
-            .map(|device_id| TasmotaTopic::Power { device_id })
-    } else {
-        None
-    }
-}
-
-fn parse_configured_channels(
-    topic: &TasmotaTopic<'_>,
-    channels: &[TasmotaChannel],
-    msg: &MqttInMessage,
-) -> Vec<IncomingData> {
-    let mut incoming_data = vec![];
-    let device_id = topic.device_id();
-
+fn parse_configured_channels(channels: &[TasmotaChannel], msg: &Telemetry) -> Vec<IncomingData> {
+    // Tasmota timestamps lack a time zone. These messages are not retained, so use receipt time.
+    let timestamp = t!(now);
+    let mut items = Vec::new();
     for channel in channels {
-        match parse_tasmota_channel(device_id, channel, topic, &msg.payload) {
-            Ok(events) => incoming_data.extend(events),
-            Err(e) => {
-                tracing::error!(
-                    "Error parsing Tasmota event for channel {:?} with payload {:?}: {:?}",
-                    channel,
-                    msg,
-                    e
+        match (channel, &msg.value) {
+            (TasmotaChannel::EnergyMeter(power, energy), TelemetryValue::Energy(report)) => {
+                items.push(
+                    DataPoint::new(DeviceStateValue::CurrentPowerUsage(*power, Watt(report.power)), timestamp).into(),
+                );
+                items.push(
+                    DataPoint::new(
+                        DeviceStateValue::TotalEnergyConsumption(*energy, KiloWattHours(report.total)),
+                        timestamp,
+                    )
+                    .into(),
                 );
             }
+            (TasmotaChannel::PowerToggle(powered), TelemetryValue::Power(on)) => {
+                items.push(DataPoint::new(DeviceStateValue::PowerAvailable(*powered, *on), timestamp).into());
+            }
+            _ => continue,
         }
+        items.push(
+            DeviceAvailability {
+                item: DeviceAvailabilityItem::new(AVAILABILITY_SOURCE, &msg.device_id),
+                last_seen: timestamp,
+                marked_offline: false,
+            }
+            .into(),
+        );
     }
-
-    incoming_data
-}
-
-fn parse_tasmota_channel(
-    device_id: &str,
-    channel: &TasmotaChannel,
-    topic: &TasmotaTopic<'_>,
-    payload: &str,
-) -> anyhow::Result<Vec<IncomingData>> {
-    match (topic, channel) {
-        (TasmotaTopic::Sensor { .. }, TasmotaChannel::EnergyMeter(power, energy)) => {
-            parse_energy_meter(device_id, *power, *energy, payload)
-        }
-        (TasmotaTopic::Power { .. }, TasmotaChannel::PowerToggle(powered)) => {
-            parse_power_toggle(device_id, *powered, payload)
-        }
-        (TasmotaTopic::Power { .. }, TasmotaChannel::EnergyMeter(_, _))
-        | (TasmotaTopic::Sensor { .. }, TasmotaChannel::PowerToggle(_)) => Ok(vec![]),
-    }
-}
-
-fn parse_energy_meter(
-    device_id: &str,
-    power: CurrentPowerUsage,
-    energy: TotalEnergyConsumption,
-    payload: &str,
-) -> anyhow::Result<Vec<IncomingData>> {
-    let tele_message: TeleMessage = serde_json::from_str(payload)?;
-
-    //Timezone of the message is fragile. No info in the timestamp, so it depends on the device's
-    //setting and also might not have DST handling. As messages don't use retain, now is working.
-    let msg_time = t!(now);
-
-    let Some(energy_report) = &tele_message.energy_report else {
-        return Ok(vec![]);
-    };
-
-    Ok(vec![
-        DataPoint::new(DeviceStateValue::CurrentPowerUsage(power, Watt(energy_report.power)), msg_time).into(),
-        DataPoint::new(
-            DeviceStateValue::TotalEnergyConsumption(energy, KiloWattHours(energy_report.total)),
-            msg_time,
-        )
-        .into(),
-        DeviceAvailability {
-            item: DeviceAvailabilityItem::new(AVAILABILITY_SOURCE, device_id),
-            last_seen: msg_time,
-            marked_offline: false,
-        }
-        .into(),
-    ])
-}
-
-//No timestamp available in Tasmota. TODO: trigger update of state on startup
-fn parse_power_toggle(device_id: &str, powered: PowerAvailable, payload: &str) -> anyhow::Result<Vec<IncomingData>> {
-    let timestamp = t!(now);
-    let state = match payload {
-        "ON" => true,
-        "OFF" => false,
-        _ => bail!("Unexpected payload for PowerToggle {}: {}", device_id, payload),
-    };
-
-    Ok(vec![
-        DataPoint::new(DeviceStateValue::PowerAvailable(powered, state), timestamp).into(),
-        DeviceAvailability {
-            item: DeviceAvailabilityItem::new(AVAILABILITY_SOURCE, device_id),
-            last_seen: timestamp,
-            marked_offline: false,
-        }
-        .into(),
-    ])
-}
-
-#[derive(Debug, Clone, serde::Deserialize)]
-struct TeleMessage {
-    #[serde(rename = "ENERGY")]
-    energy_report: Option<EnergyReport>,
-}
-
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct EnergyReport {
-    power: f64,
-    total: f64,
+    items
 }
 
 #[cfg(test)]
@@ -233,49 +124,25 @@ mod tests {
             .collect()
     }
 
-    fn energy_payload() -> &'static str {
-        r#"{
-            "Time":"2025-01-11T23:10:38",
-            "ENERGY":{
-                "Total":6.096,
-                "Power":1
-            }
-        }"#
-    }
-
-    #[test]
-    fn supported_tasmota_topics_are_explicit() {
-        assert_eq!(
-            parse_tasmota_topic("tele/apple-tv/SENSOR"),
-            Some(TasmotaTopic::Sensor { device_id: "apple-tv" })
-        );
-        assert_eq!(
-            parse_tasmota_topic("stat/irheater/POWER"),
-            Some(TasmotaTopic::Power { device_id: "irheater" })
-        );
-        assert_eq!(parse_tasmota_topic("tele/apple-tv/POWER"), None);
-    }
-
     #[test]
     fn parses_configured_power_channel_after_noop_channel() {
-        let msg = MqttInMessage {
-            topic: "stat/irheater/POWER".to_string(),
-            payload: "ON".to_string(),
+        let msg = Telemetry {
+            device_id: "irheater".to_owned(),
+            value: TelemetryValue::Power(true),
         };
-        let topic = parse_tasmota_topic(&msg.topic).unwrap();
         let channels = vec![
             TasmotaChannel::EnergyMeter(CurrentPowerUsage::InfraredHeater, TotalEnergyConsumption::InfraredHeater),
             TasmotaChannel::PowerToggle(PowerAvailable::InfraredHeater),
         ];
 
-        let values = state_values(parse_configured_channels(&topic, &channels, &msg));
+        let values = state_values(parse_configured_channels(&channels, &msg));
 
         assert_eq!(
             values,
             vec![DeviceStateValue::PowerAvailable(PowerAvailable::InfraredHeater, true)]
         );
 
-        let items = parse_configured_channels(&topic, &channels, &msg);
+        let items = parse_configured_channels(&channels, &msg);
         let availabilities = availabilities(items);
         assert_eq!(availabilities.len(), 1);
         assert_eq!(availabilities[0].item.source, AVAILABILITY_SOURCE);
@@ -285,77 +152,30 @@ mod tests {
 
     #[test]
     fn ignores_irrelevant_topic_channel_combinations() {
-        let sensor_topic = TasmotaTopic::Sensor { device_id: "irheater" };
-        let power_topic = TasmotaTopic::Power { device_id: "irheater" };
-
+        let power = Telemetry {
+            device_id: "irheater".to_owned(),
+            value: TelemetryValue::Power(true),
+        };
+        let energy = Telemetry {
+            device_id: "irheater".to_owned(),
+            value: TelemetryValue::Energy(crate::client::tasmota::EnergyReport {
+                power: 1.0,
+                total: 6.096,
+            }),
+        };
         assert!(
-            parse_tasmota_channel(
-                "irheater",
-                &TasmotaChannel::PowerToggle(PowerAvailable::InfraredHeater),
-                &sensor_topic,
-                energy_payload(),
-            )
-            .unwrap()
-            .is_empty()
+            parse_configured_channels(&[TasmotaChannel::PowerToggle(PowerAvailable::InfraredHeater)], &energy)
+                .is_empty()
         );
         assert!(
-            parse_tasmota_channel(
-                "irheater",
-                &TasmotaChannel::EnergyMeter(CurrentPowerUsage::InfraredHeater, TotalEnergyConsumption::InfraredHeater),
-                &power_topic,
-                "ON",
+            parse_configured_channels(
+                &[TasmotaChannel::EnergyMeter(
+                    CurrentPowerUsage::InfraredHeater,
+                    TotalEnergyConsumption::InfraredHeater
+                )],
+                &power
             )
-            .unwrap()
             .is_empty()
         );
-    }
-
-    #[test]
-    fn non_energy_telemetry_is_noop() {
-        let payload = r#"{
-            "Time":"2025-01-11T23:10:38",
-            "StatusSNS":{}
-        }"#;
-
-        let items = parse_energy_meter(
-            "irheater",
-            CurrentPowerUsage::InfraredHeater,
-            TotalEnergyConsumption::InfraredHeater,
-            payload,
-        )
-        .unwrap();
-
-        assert!(items.is_empty());
-    }
-
-    #[test]
-    fn unknown_power_payload_is_parse_error() {
-        assert!(parse_power_toggle("irheater", PowerAvailable::InfraredHeater, "UNKNOWN").is_err());
-    }
-
-    #[test]
-    fn test_deserialize_energy_report() {
-        let json = r#"{
-            "Time":"2025-01-11T23:10:38",
-            "ENERGY":{
-                "TotalStartTime":"2022-11-28T13:42:21",
-                "Total":6.096,
-                "Yesterday":0.040,
-                "Today":0.030,
-                "Period":0,
-                "Power":1,
-                "ApparentPower":4,
-                "ReactivePower":4,
-                "Factor":0.25,
-                "Voltage":230,
-                "Current":0.019
-            }
-        }"#;
-
-        let parsed: TeleMessage = serde_json::from_str(json).unwrap();
-        let energy_report = parsed.energy_report.unwrap();
-
-        assert_eq!(energy_report.power, 1.0);
-        assert_eq!(energy_report.total, 6.096);
     }
 }

@@ -3,9 +3,10 @@ mod availability_service;
 mod domain;
 mod state_service;
 
+use crate::client::{HomeAssistantClient, LgTvClient, TasmotaClient, Z2mClient};
 use anyhow::Context;
 pub use domain::*;
-use infrastructure::{EventBus, EventListener, Mqtt, SQLiteDatabase};
+use infrastructure::{EventBus, EventListener, SQLiteDatabase};
 use serde::Deserialize;
 
 use std::{
@@ -157,13 +158,10 @@ pub struct DeviceStateModule {
 
 impl DeviceStateModule {
     pub async fn new(
-        mqtt_client: &Mqtt,
-        tasmota_event_topic: &str,
-        z2m_event_topic: &str,
-        ha_event_topic: &str,
-        ha_url: &str,
-        ha_token: &str,
-        lgtv_base_topic: &str,
+        tasmota: &TasmotaClient,
+        z2m: &Z2mClient,
+        lgtv: &LgTvClient,
+        ha_client: HomeAssistantClient,
         energy_reading_rx: EventListener<DataPoint<EnergyReading>>,
         tado_url: &str,
         tado_home_id: &str,
@@ -172,11 +170,11 @@ impl DeviceStateModule {
         thermostat_reports: tokio::sync::mpsc::Receiver<crate::acl::thermostat::ThermostatReport>,
         thermostat_device_ids: Vec<String>,
     ) -> anyhow::Result<Self> {
-        let tasmota_ds = TasmotaIncomingDataSource::new(mqtt_client, tasmota_event_topic).await?;
-        let z2m_ds = Z2mIncomingDataSource::new(mqtt_client, z2m_event_topic).await?;
+        let tasmota_ds = TasmotaIncomingDataSource::new(tasmota).await?;
+        let z2m_ds = Z2mIncomingDataSource::new(z2m).await?;
         let thermostat_ds = ThermostatIncomingDataSource::new(thermostat_reports, thermostat_device_ids);
-        let ha_ds = HomeAssistantIncomingDataSource::new(mqtt_client, ha_event_topic, ha_url, ha_token).await?;
-        let lgtv_ds = LgtvIncomingDataSource::new(mqtt_client, lgtv_base_topic).await?;
+        let ha_ds = HomeAssistantIncomingDataSource::new(ha_client).await?;
+        let lgtv_ds = LgtvIncomingDataSource::new(lgtv).await?;
         let energy_meter_ds = EnergyMeterIncomingDataSource::new(energy_reading_rx);
         let tado_ds = TadoIncomingDataSource::new(tado_url, tado_home_id).context("Error creating Tado adapter")?;
 

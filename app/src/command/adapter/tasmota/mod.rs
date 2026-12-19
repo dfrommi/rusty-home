@@ -1,22 +1,17 @@
 use super::metrics::{CommandMetric, CommandTargetSystem};
-use infrastructure::MqttSender;
+use crate::client::TasmotaClient;
 
 pub struct TasmotaCommandExecutor {
-    sender: MqttSender,
+    client: TasmotaClient,
 }
 
 impl TasmotaCommandExecutor {
-    pub fn new(mqtt_sender: MqttSender) -> Self {
-        Self { sender: mqtt_sender }
+    pub fn new(client: TasmotaClient) -> Self {
+        Self { client }
     }
 
     pub async fn set_power(&self, device_id: &str, power_on: bool) -> anyhow::Result<()> {
-        self.sender
-            .send_transient(
-                format!("cmnd/{}/Power1", device_id),
-                if power_on { "ON".to_string() } else { "OFF".to_string() },
-            )
-            .await?;
+        self.client.set_power(device_id, power_on).await?;
 
         CommandMetric::Executed {
             device_id: device_id.to_string(),

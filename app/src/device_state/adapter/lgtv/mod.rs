@@ -1,5 +1,4 @@
-use anyhow::{Context, bail};
-use infrastructure::{Mqtt, MqttInMessage, MqttSubscription};
+use crate::client::lgtv::{LgTvClient, State, StateSubscription};
 
 use crate::core::timeseries::DataPoint;
 use crate::device_state::adapter::{IncomingData, IncomingDataSource};
@@ -9,112 +8,51 @@ use crate::t;
 const AVAILABILITY_SOURCE: &str = "LGTV";
 
 pub struct LgtvIncomingDataSource {
-    base_topic: String,
-    mqtt_receiver: MqttSubscription,
+    device_id: String,
+    states: StateSubscription,
 }
 
 impl LgtvIncomingDataSource {
-    pub async fn new(mqtt_client: &Mqtt, base_topic: &str) -> anyhow::Result<Self> {
-        let mqtt_receiver = mqtt_client
-            .subscribe_all(
-                base_topic,
-                &[
-                    "state/picture/energySaving",
-                    "state/power/systemOn",
-                    "state/piccap/power",
-                ],
-            )
-            .await
-            .context("Error subscribing to LG TV MQTT topics")?;
-
+    pub async fn new(client: &LgTvClient) -> anyhow::Result<Self> {
         Ok(Self {
-            base_topic: base_topic.trim_matches('/').to_string(),
-            mqtt_receiver,
+            device_id: client.device_id().to_owned(),
+            states: client.subscribe_state().await?,
         })
     }
 }
 
 impl IncomingDataSource for LgtvIncomingDataSource {
     fn availability_items(&self) -> Vec<DeviceAvailabilityItem> {
-        vec![DeviceAvailabilityItem::new(
-            AVAILABILITY_SOURCE,
-            self.base_topic.clone(),
-        )]
+        vec![DeviceAvailabilityItem::new(AVAILABILITY_SOURCE, self.device_id.clone())]
     }
 
     async fn recv_multi(&mut self) -> Option<Vec<IncomingData>> {
-        loop {
-            let message = self.mqtt_receiver.recv().await?;
-
-            match parse_lgtv_message(&self.base_topic, &message) {
-                Ok(data) => return Some(data),
-                Err(error) => {
-                    tracing::error!("Error parsing LG TV MQTT message {:?}: {:?}", message, error);
-                }
-            }
-        }
+        Some(map_state(&self.device_id, self.states.recv().await?))
     }
 }
 
-fn parse_lgtv_message(base_topic: &str, message: &MqttInMessage) -> anyhow::Result<Vec<IncomingData>> {
+fn map_state(device_id: &str, state: State) -> Vec<IncomingData> {
     let timestamp = t!(now);
-
-    let state = if message.topic == "state/picture/energySaving" {
-        DataPoint::new(
-            DeviceStateValue::EnergySaving(EnergySaving::LivingRoomTv, message.payload != "off"),
-            timestamp,
-        )
-        .into()
-    } else if message.topic == "state/power/systemOn" {
-        let powered = match message.payload.as_str() {
-            "true" => true,
-            "false" => false,
-            payload => bail!("Unexpected systemOn payload: {payload}"),
-        };
-
-        DataPoint::new(
-            DeviceStateValue::PowerAvailable(PowerAvailable::LivingRoomTv, powered),
-            timestamp,
-        )
-        .into()
-    } else if message.topic == "state/piccap/power" {
-        let powered_on = match message.payload.as_str() {
-            "ON" => true,
-            "OFF" => false,
-            payload => bail!("Unexpected PicCap power payload: {payload}"),
-        };
-
-        DataPoint::new(
-            DeviceStateValue::PowerAvailable(PowerAvailable::LivingRoomTvAmbilight, powered_on),
-            timestamp,
-        )
-        .into()
-    } else {
-        bail!("Unexpected LG TV topic: {}", message.topic)
+    let state = match state {
+        State::EnergySaving(enabled) => DeviceStateValue::EnergySaving(EnergySaving::LivingRoomTv, enabled),
+        State::SystemOn(powered) => DeviceStateValue::PowerAvailable(PowerAvailable::LivingRoomTv, powered),
+        State::PiccapPower(powered) => DeviceStateValue::PowerAvailable(PowerAvailable::LivingRoomTvAmbilight, powered),
     };
-
-    Ok(vec![
-        state,
+    vec![
+        DataPoint::new(state, timestamp).into(),
         DeviceAvailability {
-            item: DeviceAvailabilityItem::new(AVAILABILITY_SOURCE, base_topic),
+            item: DeviceAvailabilityItem::new(AVAILABILITY_SOURCE, device_id),
             last_seen: timestamp,
             marked_offline: false,
         }
         .into(),
-    ])
+    ]
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-
-    fn message(topic: &str, payload: &str) -> MqttInMessage {
-        MqttInMessage {
-            topic: topic.to_string(),
-            payload: payload.to_string(),
-        }
-    }
 
     fn state_value(data: Vec<IncomingData>) -> DeviceStateValue {
         match data.into_iter().next().expect("expected state value") {
@@ -133,35 +71,27 @@ mod tests {
     #[test]
     fn parses_energy_saving_values() {
         assert_eq!(
-            state_value(parse_lgtv_message("lgtv", &message("state/picture/energySaving", "auto"),).unwrap()),
+            state_value(map_state("lgtv", State::EnergySaving(true))),
             DeviceStateValue::EnergySaving(EnergySaving::LivingRoomTv, true)
         );
         assert_eq!(
-            state_value(parse_lgtv_message("lgtv", &message("state/picture/energySaving", "off"),).unwrap()),
+            state_value(map_state("lgtv", State::EnergySaving(false))),
             DeviceStateValue::EnergySaving(EnergySaving::LivingRoomTv, false)
-        );
-    }
-
-    #[test]
-    fn treats_other_energy_saving_values_as_enabled() {
-        assert_eq!(
-            state_value(parse_lgtv_message("lgtv", &message("state/picture/energySaving", "high"),).unwrap()),
-            DeviceStateValue::EnergySaving(EnergySaving::LivingRoomTv, true)
         );
     }
 
     #[test]
     fn parses_system_power_values() {
         assert_eq!(
-            state_value(parse_lgtv_message("lgtv", &message("state/power/systemOn", "true"),).unwrap()),
+            state_value(map_state("lgtv", State::SystemOn(true))),
             DeviceStateValue::PowerAvailable(PowerAvailable::LivingRoomTv, true)
         );
         assert_eq!(
-            state_value(parse_lgtv_message("lgtv", &message("state/power/systemOn", "false"),).unwrap()),
+            state_value(map_state("lgtv", State::SystemOn(false))),
             DeviceStateValue::PowerAvailable(PowerAvailable::LivingRoomTv, false)
         );
 
-        let availability = availability(parse_lgtv_message("lgtv", &message("state/power/systemOn", "false")).unwrap());
+        let availability = availability(map_state("lgtv", State::SystemOn(false)));
         assert_eq!(availability.item.source, AVAILABILITY_SOURCE);
         assert_eq!(availability.item.item, "lgtv");
         assert!(!availability.marked_offline);
@@ -170,22 +100,12 @@ mod tests {
     #[test]
     fn parses_piccap_power_values_as_ambilight_power() {
         assert_eq!(
-            state_value(parse_lgtv_message("lgtv", &message("state/piccap/power", "ON")).unwrap()),
+            state_value(map_state("lgtv", State::PiccapPower(true))),
             DeviceStateValue::PowerAvailable(PowerAvailable::LivingRoomTvAmbilight, true)
         );
         assert_eq!(
-            state_value(parse_lgtv_message("lgtv", &message("state/piccap/power", "OFF")).unwrap()),
+            state_value(map_state("lgtv", State::PiccapPower(false))),
             DeviceStateValue::PowerAvailable(PowerAvailable::LivingRoomTvAmbilight, false)
         );
-    }
-
-    #[test]
-    fn rejects_invalid_piccap_power_values() {
-        assert!(parse_lgtv_message("lgtv", &message("state/piccap/power", "on")).is_err());
-    }
-
-    #[test]
-    fn rejects_invalid_system_power_values() {
-        assert!(parse_lgtv_message("lgtv", &message("state/power/systemOn", "on")).is_err());
     }
 }

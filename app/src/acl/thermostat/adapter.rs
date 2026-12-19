@@ -1,7 +1,7 @@
+use crate::client::z2m;
 use std::collections::HashMap;
 
 use anyhow::Context;
-use infrastructure::{Mqtt, MqttSender, MqttSubscription};
 use serde_json::json;
 
 use crate::{
@@ -10,25 +10,21 @@ use crate::{
 };
 
 pub struct Z2mThermostatAdapter {
-    receiver: MqttSubscription,
-    pub sender: MqttSender,
+    receiver: z2m::Reports,
 }
 
 impl Z2mThermostatAdapter {
-    pub async fn new(mqtt: &Mqtt, event_topic: &str) -> anyhow::Result<Self> {
-        let topics = Radiator::variants()
+    pub async fn new(client: &z2m::Z2mClient) -> anyhow::Result<Self> {
+        let devices = Radiator::variants()
             .iter()
             .map(|radiator| device_id(*radiator))
             .collect::<Vec<_>>();
-        let receiver = mqtt
-            .subscribe_all(event_topic, &topics)
+        let receiver = client
+            .subscribe_device_reports(&devices)
             .await
             .context("Error subscribing to thermostat Z2M topics")?;
 
-        Ok(Self {
-            receiver,
-            sender: mqtt.sender(event_topic),
-        })
+        Ok(Self { receiver })
     }
 
     pub fn device_ids() -> Vec<String> {
@@ -43,42 +39,39 @@ impl Z2mThermostatAdapter {
             let message = self.receiver.recv().await?;
             let Some(radiator) = Radiator::variants()
                 .iter()
-                .find(|radiator| message.topic == device_id(**radiator))
+                .find(|radiator| message.device_id == device_id(**radiator))
                 .copied()
             else {
                 continue;
             };
 
-            emit_debug_metrics(&message.topic, &message.payload, radiator.ext_id());
-            return Some(parse_report(&message.topic, radiator, &message.payload));
+            emit_debug_metrics(&message.device_id, &message.payload, radiator.ext_id());
+            return Some(parse_report(&message.device_id, radiator, &message.payload));
         }
     }
 }
 
-pub async fn send_target(sender: &MqttSender, radiator: Radiator, target: &ThermostatTarget) -> anyhow::Result<()> {
+pub async fn send_target(client: &z2m::Z2mClient, radiator: Radiator, target: &ThermostatTarget) -> anyhow::Result<()> {
     let device_id = device_id(radiator);
-    sender
-        .send_transient(format!("{device_id}/set"), heating_payload(target).to_string())
-        .await?;
+    client.set(device_id, heating_payload(target)).await?;
     record_executed(device_id);
     Ok(())
 }
 
 pub async fn send_external_temperature(
-    sender: &MqttSender,
+    client: &z2m::Z2mClient,
     radiator: Radiator,
     temperature: DegreeCelsius,
 ) -> anyhow::Result<()> {
     let device_id = device_id(radiator);
     let temperature = round_to_one_decimal(temperature.0);
-    sender
-        .send_transient(
-            format!("{device_id}/set"),
+    client
+        .set(
+            device_id,
             json!({
                 "external_temperature_input": temperature,
                 "temperature_sensor_select": "remote_temperature"
-            })
-            .to_string(),
+            }),
         )
         .await
 }

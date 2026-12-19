@@ -14,6 +14,7 @@ use crate::settings::Settings;
 
 mod acl;
 mod automation;
+mod client;
 mod command;
 mod core;
 mod device_state;
@@ -40,18 +41,26 @@ pub async fn main() -> anyhow::Result<()> {
     let infrastructure = Infrastructure::init(&settings).await?;
     let energy_meter_bus = EventBus::new(64);
 
-    let (thermostat_module, thermostat_reports, thermostat_device_ids) =
-        acl::thermostat::ThermostatModule::new(&infrastructure.mqtt_client, &settings.z2m.event_topic).await?;
-    let thermostat_client = thermostat_module.client();
-
-    let device_state_module = device_state::DeviceStateModule::new(
-        &infrastructure.mqtt_client,
-        &settings.tasmota.event_topic,
-        &settings.z2m.event_topic,
+    let mqtt = &infrastructure.mqtt_client;
+    let tasmota = client::TasmotaClient::new(mqtt, &settings.tasmota.event_topic);
+    let z2m = client::Z2mClient::new(mqtt, &settings.z2m.event_topic);
+    let lgtv = client::LgTvClient::new(mqtt, &settings.lgtv.base_topic);
+    let ha = client::HomeAssistantClient::new(
+        mqtt,
         &settings.homeassistant.topic_event,
         &settings.homeassistant.url,
         &settings.homeassistant.token,
-        &settings.lgtv.base_topic,
+    )?;
+
+    let (thermostat_module, thermostat_reports, thermostat_device_ids) =
+        acl::thermostat::ThermostatModule::new(z2m.clone()).await?;
+    let thermostat_client = thermostat_module.client();
+
+    let device_state_module = device_state::DeviceStateModule::new(
+        &tasmota,
+        &z2m,
+        &lgtv,
+        ha.clone(),
         energy_meter_bus.subscribe(),
         &settings.tado.url,
         &settings.tado.home_id,
@@ -78,12 +87,10 @@ pub async fn main() -> anyhow::Result<()> {
     );
 
     let command_module = CommandModule::new(
-        &infrastructure.mqtt_client,
-        &settings.tasmota.event_topic,
-        &settings.z2m.event_topic,
-        &settings.lgtv.base_topic,
-        &settings.homeassistant.url,
-        &settings.homeassistant.token,
+        tasmota,
+        z2m.clone(),
+        lgtv,
+        ha.clone(),
         &settings.nuki.url,
         &settings.nuki.token,
         thermostat_client,
@@ -97,13 +104,7 @@ pub async fn main() -> anyhow::Result<()> {
         .new_runner(&infrastructure, trigger_module.client(), home_state_module.subscribe())
         .await;
 
-    let remote_module = RemoteModule::new(
-        &infrastructure.mqtt_client,
-        &settings.z2m.event_topic,
-        &settings.homeassistant.topic_event,
-        trigger_module.client(),
-    )
-    .await;
+    let remote_module = RemoteModule::new(&z2m, &ha, trigger_module.client()).await?;
 
     let observability_module = observability::ObservabilityModule::new(
         settings.metrics.victoria_url.clone(),

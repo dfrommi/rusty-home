@@ -8,39 +8,25 @@ use crate::{
         range::Range,
         unit::{DegreeCelsius as C, Percent},
     },
-    device_state::{DeviceAvailabilityConfig, DeviceStateModule},
+    device_state::DeviceAvailabilityConfig,
     home_state::{
         HeatingActive, HeatingMode, HeatingPermitted, HeatingRequired, HeatingSetPoint, StateSnapshot,
         TargetHeatingMode, ValveOpening, Ventilation, calc::calculate_state_data,
     },
     trigger::TriggerModule,
 };
-use infrastructure::{EventBus, Mqtt, SQLiteDatabase};
+use infrastructure::{EventBus, SQLiteDatabase};
 
-// The clients need a database, but no adapter or MQTT event loop runs in this test.
-async fn clients(db: SQLiteDatabase) -> anyhow::Result<(DeviceStateClient, TriggerClient)> {
-    let mut mqtt = Mqtt::connect("localhost", 1883, "heating-test");
-    let devices = DeviceStateModule::new(
-        &mut mqtt,
-        "tasmota",
-        "z2m",
-        "ha",
-        "http://localhost",
-        "test",
-        "lg",
-        EventBus::new(1).subscribe(),
-        "http://localhost",
-        "test",
+fn clients(db: SQLiteDatabase) -> anyhow::Result<(DeviceStateClient, TriggerClient)> {
+    let devices = DeviceStateClient::new(
+        db.clone(),
         DeviceAvailabilityConfig {
             default_offline_after: t!(1 hours),
             overrides: vec![],
         },
-        db.clone(),
-        tokio::sync::mpsc::channel(1).1,
-        vec![],
-    )
-    .await?;
-    Ok((devices.client(), TriggerModule::new(db)?.client()))
+        &EventBus::new(1),
+    )?;
+    Ok((devices, TriggerModule::new(db)?.client()))
 }
 
 struct TestFile(std::path::PathBuf);
@@ -56,7 +42,7 @@ async fn temperatures_and_activity_drive_the_radiator_command() -> anyhow::Resul
     let path = std::env::temp_dir().join(format!("rusty-heating-{}.sqlite", std::process::id()));
     std::fs::File::create_new(&path)?;
     let file = TestFile(path);
-    let (devices, triggers) = clients(SQLiteDatabase::open(&file.0)?).await?;
+    let (devices, triggers) = clients(SQLiteDatabase::open(&file.0)?)?;
     let radiator = Radiator::LivingRoomBig;
     let zone = radiator.heating_zone();
     let target = CommandTarget::from(SetHeatingTarget { device: radiator });

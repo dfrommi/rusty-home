@@ -90,7 +90,7 @@ pub struct HomeAssistantIncomingDataSource {
 }
 
 impl HomeAssistantIncomingDataSource {
-    pub async fn new(mqtt: &mut Mqtt, event_topic: &str, url: &str, token: &str) -> anyhow::Result<Self> {
+    pub async fn new(mqtt: &Mqtt, event_topic: &str, url: &str, token: &str) -> anyhow::Result<Self> {
         let config = DeviceConfig::new(&config::default_ha_state_config());
         let rx = mqtt
             .subscribe(event_topic, "")

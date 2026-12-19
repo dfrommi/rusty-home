@@ -65,7 +65,7 @@ impl Homekit {
     #[allow(clippy::expect_used)]
     pub async fn new_runner(
         &self,
-        infrastructure: &mut Infrastructure,
+        infrastructure: &Infrastructure,
         trigger_client: TriggerClient,
         state_change_rx: EventListener<HomeStateEvent>,
     ) -> HomekitRunner {

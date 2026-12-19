@@ -15,7 +15,7 @@ pub struct RemoteModule {
 
 impl RemoteModule {
     pub async fn new(
-        mqtt_client: &mut Mqtt,
+        mqtt_client: &Mqtt,
         z2m_event_topic: &str,
         ha_event_topic: &str,
         trigger_client: TriggerClient,

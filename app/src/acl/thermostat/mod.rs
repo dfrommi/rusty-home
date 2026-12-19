@@ -31,7 +31,7 @@ pub struct ThermostatClient {
 
 impl ThermostatModule {
     pub async fn new(
-        mqtt: &mut Mqtt,
+        mqtt: &Mqtt,
         z2m_event_topic: &str,
     ) -> anyhow::Result<(Self, mpsc::Receiver<ThermostatReport>, Vec<String>)> {
         let adapter = Z2mThermostatAdapter::new(mqtt, z2m_event_topic).await?;

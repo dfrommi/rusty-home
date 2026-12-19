@@ -147,8 +147,8 @@ mod tests {
 
     #[tokio::test]
     async fn dispatch_reports_a_late_confirmation_instead_of_a_write() -> anyhow::Result<()> {
-        // The MQTT event loop is not run. Writes can only enter its local queue.
-        let mqtt = infrastructure::Mqtt::connect("localhost", 1883, "thermostat-test");
+        // Leave the client disconnected so writes only enter its offline queue.
+        let mqtt = infrastructure::Mqtt::new("thermostat-test").await;
         let (tx, _rx) = mpsc::channel(3);
         let service = ThermostatService::new(mqtt.sender("test"), tx);
         let radiator = Radiator::Kitchen;

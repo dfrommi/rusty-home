@@ -14,7 +14,7 @@ pub struct LgtvIncomingDataSource {
 }
 
 impl LgtvIncomingDataSource {
-    pub async fn new(mqtt_client: &mut Mqtt, base_topic: &str) -> anyhow::Result<Self> {
+    pub async fn new(mqtt_client: &Mqtt, base_topic: &str) -> anyhow::Result<Self> {
         let mqtt_receiver = mqtt_client
             .subscribe_all(
                 base_topic,

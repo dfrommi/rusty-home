@@ -37,15 +37,15 @@ pub async fn main() -> anyhow::Result<()> {
     let monitoring = settings.monitoring.init()?;
     let bootstrap_monitoring = monitoring.enter_bootstrap_mode()?;
 
-    let mut infrastructure = Infrastructure::init(&settings).expect("Error initializing infrastructure");
+    let infrastructure = Infrastructure::init(&settings).await?;
     let energy_meter_bus = EventBus::new(64);
 
     let (thermostat_module, thermostat_reports, thermostat_device_ids) =
-        acl::thermostat::ThermostatModule::new(&mut infrastructure.mqtt_client, &settings.z2m.event_topic).await?;
+        acl::thermostat::ThermostatModule::new(&infrastructure.mqtt_client, &settings.z2m.event_topic).await?;
     let thermostat_client = thermostat_module.client();
 
     let device_state_module = device_state::DeviceStateModule::new(
-        &mut infrastructure.mqtt_client,
+        &infrastructure.mqtt_client,
         &settings.tasmota.event_topic,
         &settings.z2m.event_topic,
         &settings.homeassistant.topic_event,
@@ -78,7 +78,7 @@ pub async fn main() -> anyhow::Result<()> {
     );
 
     let command_module = CommandModule::new(
-        &mut infrastructure.mqtt_client,
+        &infrastructure.mqtt_client,
         &settings.tasmota.event_topic,
         &settings.z2m.event_topic,
         &settings.lgtv.base_topic,
@@ -94,11 +94,11 @@ pub async fn main() -> anyhow::Result<()> {
 
     let homekit_module = settings
         .homebridge
-        .new_runner(&mut infrastructure, trigger_module.client(), home_state_module.subscribe())
+        .new_runner(&infrastructure, trigger_module.client(), home_state_module.subscribe())
         .await;
 
     let remote_module = RemoteModule::new(
-        &mut infrastructure.mqtt_client,
+        &infrastructure.mqtt_client,
         &settings.z2m.event_topic,
         &settings.homeassistant.topic_event,
         trigger_module.client(),
@@ -158,24 +158,15 @@ pub async fn main() -> anyhow::Result<()> {
         .map(|(_, task_handle)| task_handle.abort_handle())
         .collect::<Vec<_>>();
 
-    tokio::select! {
-        (task_name, task_result) = wait_for_first_task_exit(&mut tasks) => {
-            abort_tasks(task_abort_handles);
-            handle_task_exit(task_name, task_result);
-        }
-
-        () = infrastructure.mqtt_client.run() => {
-            abort_tasks(task_abort_handles);
-            panic!("MQTT runner exited unexpectedly");
-        }
-    }
+    let (task_name, task_result) = wait_for_first_task_exit(&mut tasks).await;
+    abort_tasks(task_abort_handles);
+    handle_task_exit(task_name, task_result);
 }
 
 impl Infrastructure {
-    #[allow(clippy::expect_used)]
-    pub fn init(settings: &Settings) -> anyhow::Result<Self> {
+    pub async fn init(settings: &Settings) -> anyhow::Result<Self> {
         let sqlite_database = settings.database.new_sqlite_database()?;
-        let mqtt_client = settings.mqtt.new_client();
+        let mqtt_client = settings.mqtt.new_client().await?;
 
         Ok(Self {
             sqlite_database,

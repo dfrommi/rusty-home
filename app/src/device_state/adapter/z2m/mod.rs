@@ -28,7 +28,7 @@ pub struct Z2mIncomingDataSource {
 }
 
 impl Z2mIncomingDataSource {
-    pub async fn new(mqtt_client: &mut Mqtt, event_topic: &str) -> anyhow::Result<Self> {
+    pub async fn new(mqtt_client: &Mqtt, event_topic: &str) -> anyhow::Result<Self> {
         let config = DeviceConfig::new(&config::default_z2m_state_config());
         let rx = mqtt_client
             .subscribe(event_topic, "#")

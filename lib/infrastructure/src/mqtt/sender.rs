@@ -1,15 +1,13 @@
-use std::sync::Arc;
-
-use rumqttc::v5::{AsyncClient, mqttbytes::QoS};
+use mqtt5::{MqttClient, PublishOptions, QoS};
 
 #[derive(Clone)]
 pub struct MqttSender {
-    client: Arc<AsyncClient>,
+    client: MqttClient,
     base_topic: String,
 }
 
 impl MqttSender {
-    pub(super) fn new(client: Arc<AsyncClient>, base_topic: impl Into<String>) -> Self {
+    pub(super) fn new(client: MqttClient, base_topic: impl Into<String>) -> Self {
         Self {
             client,
             base_topic: base_topic.into(),
@@ -29,12 +27,12 @@ impl MqttSender {
         let topic = super::topic::join_topic(&self.base_topic, &topic);
         tracing::debug!("Publishing MQTT message to {topic} (retain={retain}): {:?}", payload);
 
-        self.client
-            .publish(topic.clone(), QoS::ExactlyOnce, retain, payload)
-            .await
-            .map_err(|e| {
-                tracing::error!("Error publishing MQTT message to {}: {}", topic, e);
-                e.into()
-            })
+        let options = PublishOptions {
+            qos: QoS::ExactlyOnce,
+            retain,
+            ..Default::default()
+        };
+        self.client.publish_with_options(topic, payload, options).await?;
+        Ok(())
     }
 }

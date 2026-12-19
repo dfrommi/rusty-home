@@ -157,7 +157,7 @@ pub struct DeviceStateModule {
 
 impl DeviceStateModule {
     pub async fn new(
-        mqtt_client: &mut Mqtt,
+        mqtt_client: &Mqtt,
         tasmota_event_topic: &str,
         z2m_event_topic: &str,
         ha_event_topic: &str,
@@ -182,19 +182,10 @@ impl DeviceStateModule {
 
         let event_bus = EventBus::new(128);
 
-        let (sqlite_availability_repo, sqlite_state_repo) = {
-            let connection = sqlite_database.for_writing()?;
-            (
-                SQLiteDeviceAvailabilityRepository::new(&connection)?,
-                SQLiteDeviceStateRepository::new(&connection)?,
-            )
-        };
-        let availability_service =
-            DeviceAvailabilityService::new(sqlite_availability_repo, sqlite_database.clone(), availability_config);
-        let service = DeviceStateService::new(sqlite_state_repo, sqlite_database, event_bus.emitter());
+        let client = DeviceStateClient::new(sqlite_database, availability_config, &event_bus)?;
         Ok(DeviceStateModule {
-            service: Arc::new(service),
-            availability_service: Arc::new(availability_service),
+            service: client.service,
+            availability_service: client.availability_service,
             event_bus,
             tasmota_ds,
             z2m_ds,
@@ -270,6 +261,27 @@ impl DeviceStateModule {
 }
 
 impl DeviceStateClient {
+    pub fn new(
+        sqlite_database: SQLiteDatabase,
+        availability_config: DeviceAvailabilityConfig,
+        event_bus: &EventBus<DeviceStateEvent>,
+    ) -> anyhow::Result<Self> {
+        let (sqlite_availability_repo, sqlite_state_repo) = {
+            let connection = sqlite_database.for_writing()?;
+            (
+                SQLiteDeviceAvailabilityRepository::new(&connection)?,
+                SQLiteDeviceStateRepository::new(&connection)?,
+            )
+        };
+        let availability_service =
+            DeviceAvailabilityService::new(sqlite_availability_repo, sqlite_database.clone(), availability_config);
+        let service = DeviceStateService::new(sqlite_state_repo, sqlite_database, event_bus.emitter());
+        Ok(Self {
+            service: Arc::new(service),
+            availability_service: Arc::new(availability_service),
+        })
+    }
+
     pub fn get_latest_for_device(&self, id: &DeviceStateId) -> anyhow::Result<Option<DataPoint<DeviceStateValue>>> {
         self.service.get_latest_for_device(id)
     }

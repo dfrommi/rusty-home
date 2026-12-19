@@ -17,7 +17,9 @@ pub struct MqttConfig {
 }
 
 impl MqttConfig {
-    pub fn new_client(&self) -> Mqtt {
-        Mqtt::connect(&self.host, self.port, &self.client_id)
+    pub async fn new_client(&self) -> anyhow::Result<Mqtt> {
+        let mqtt = Mqtt::new(&self.client_id).await;
+        mqtt.connect(&self.host, self.port).await?;
+        Ok(mqtt)
     }
 }

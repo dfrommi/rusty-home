@@ -25,7 +25,7 @@ serde_json = { workspace = true }
 cached = { workspace = true }
 
 #MQTT dependencies
-rumqttc = { workspace = true }
+mqtt5 = { workspace = true }
 tokio = { workspace = true }
 
 #DB Dependencies

@@ -26,7 +26,7 @@ pub struct CommandClient {
 impl CommandModule {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        mqtt_client: &mut Mqtt,
+        mqtt_client: &Mqtt,
         tasmota_event_topic: &str,
         z2m_event_topic: &str,
         lgtv_base_topic: &str,

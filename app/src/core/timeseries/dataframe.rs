@@ -130,7 +130,9 @@ impl<T: Clone> DataFrame<T> {
     }
 
     pub fn remove_before_keep_one_more(&mut self, before: DateTime) {
-        self.data.drain(..self.history_start(before));
+        if self.data.get(1).is_some_and(|dp| dp.timestamp <= before) {
+            self.data.drain(..self.history_start(before));
+        }
     }
 
     pub fn map<U: Clone>(&self, f: impl Fn(&DataPoint<T>) -> U) -> DataFrame<U> {

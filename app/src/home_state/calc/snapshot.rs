@@ -1,5 +1,5 @@
 use infrastructure::{CorrelationId, TraceContext};
-use std::{collections::HashMap, sync::Arc};
+use std::{borrow::Borrow, collections::HashMap, sync::Arc};
 
 use crate::{
     core::{time::DateTime, timeseries::DataPoint},
@@ -20,7 +20,8 @@ impl Default for StateSnapshot {
 }
 
 impl StateSnapshot {
-    pub fn new(result: StateCalculationResult) -> Self {
+    pub fn new(result: impl Borrow<StateCalculationResult>) -> Self {
+        let result = result.borrow();
         StateSnapshot {
             timestamp: result.timestamp(),
             data: Arc::new(result.latest_points()),

@@ -3,11 +3,12 @@ use std::collections::HashMap;
 
 use infrastructure::TraceContext;
 use moka::sync::Cache;
+use rayon::prelude::*;
 
 use crate::{
     core::{
         id::ExternalId,
-        time::DateTime,
+        time::{DateTime, Duration},
         timeseries::{DataFrame, DataPoint},
     },
     device_state::{DeviceStateClient, DeviceStateId, DeviceStateItem},
@@ -156,6 +157,29 @@ impl StateCalculationContext {
 }
 
 impl StateCalculationContext {
+    pub(super) fn calculate_state_data(
+        self,
+        ids: &[HomeStateId],
+        keep: Duration,
+        parallel: bool,
+    ) -> StateCalculationResult {
+        let cutoff = self.start_time - keep;
+        if cutoff > self.start_time {
+            return StateCalculationResult::new(self.start_time, HashMap::new());
+        }
+        let _span =
+            parallel.then(|| tracing::trace_span!("collect_home_state_data", state_count = ids.len()).entered());
+        let calculate = |&id: &HomeStateId| (id, self.get_home_state_value(id));
+        let points = if parallel {
+            ids.par_iter().map(calculate).collect()
+        } else {
+            ids.iter().map(calculate).collect()
+        };
+
+        // Providers may read any previous series. Do not trim or update it until all readers finish.
+        self.prev.commit(self.start_time, cutoff, points)
+    }
+
     fn tracing_enabled() -> bool {
         !DateTime::is_shifted()
     }
@@ -211,7 +235,7 @@ impl StateCalculationContext {
         calculated_value
     }
 
-    pub(super) fn data_frame(&self, id: HomeStateId, since: DateTime) -> Option<DataFrame<HomeStateValue>> {
+    fn data_frame(&self, id: HomeStateId, since: DateTime) -> Option<DataFrame<HomeStateValue>> {
         if self.start_time < since {
             return None;
         }

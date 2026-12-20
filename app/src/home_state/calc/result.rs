@@ -6,20 +6,16 @@ use crate::{
     home_state::{HomeStateId, HomeStateValue},
     t,
 };
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 
-#[derive(Clone)]
 pub struct StateCalculationResult {
     start_time: DateTime,
-    data: Arc<HashMap<HomeStateId, DataFrame<HomeStateValue>>>,
+    data: HashMap<HomeStateId, DataFrame<HomeStateValue>>,
 }
 
 impl Default for StateCalculationResult {
     fn default() -> Self {
-        StateCalculationResult {
-            start_time: t!(now),
-            data: Arc::new(HashMap::new()),
-        }
+        Self::new(t!(now), HashMap::new())
     }
 }
 
@@ -34,10 +30,28 @@ impl std::fmt::Debug for StateCalculationResult {
 
 impl StateCalculationResult {
     pub fn new(start_time: DateTime, data: HashMap<HomeStateId, DataFrame<HomeStateValue>>) -> Self {
-        StateCalculationResult {
-            start_time,
-            data: Arc::new(data),
+        Self { start_time, data }
+    }
+
+    pub(super) fn commit(
+        mut self,
+        start_time: DateTime,
+        cutoff: DateTime,
+        points: Vec<(HomeStateId, Option<DataPoint<HomeStateValue>>)>,
+    ) -> Self {
+        self.start_time = start_time;
+        for (id, point) in points {
+            let frame = self.data.entry(id).or_default();
+            frame.remove_before_keep_one_more(cutoff);
+            if let Some(point) = point {
+                frame.insert(point);
+            }
+            if frame.is_empty() {
+                self.data.remove(&id);
+                tracing::warn!("Home state value for {:?} could not be calculated", id);
+            }
         }
+        self
     }
 
     pub fn timestamp(&self) -> DateTime {

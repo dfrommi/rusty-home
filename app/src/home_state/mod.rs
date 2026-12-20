@@ -122,15 +122,20 @@ impl HomeStateModule {
     fn update_context(&self, old_result: StateCalculationResult) -> StateCalculationResult {
         tracing::trace!("Updating home state context");
 
+        // The last bootstrap step has no published snapshot yet.
+        let previous = self
+            .client
+            .snapshot()
+            .unwrap_or_else(|| StateSnapshot::new(&old_result));
         let duration = self.duration.clone();
         let device_state = self.device_state.clone();
         let trigger_client = self.trigger_client.clone();
         let new_result = {
             let _span = tracing::trace_span!("calculate_next_result", parallel = !DateTime::is_shifted()).entered();
-            calculate_next_result(duration, old_result.clone(), device_state, trigger_client)
+            calculate_next_result(duration, old_result, device_state, trigger_client)
         };
 
-        self.emit_events(&new_result, &old_result);
+        self.emit_events(&new_result, &previous);
 
         tracing::trace!("Completed update of home state context");
 
@@ -138,16 +143,16 @@ impl HomeStateModule {
     }
 
     #[tracing::instrument(skip_all)]
-    fn emit_events(&self, new_result: &StateCalculationResult, old_result: &StateCalculationResult) {
-        let new_snapshot = StateSnapshot::new(new_result.clone());
+    fn emit_events(&self, new_result: &StateCalculationResult, previous: &StateSnapshot) {
+        let new_snapshot = StateSnapshot::new(new_result);
         *self.client.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(new_snapshot.clone());
 
         for state in HomeStateId::variants() {
             if let Some(data_point) = new_snapshot.get(state) {
                 self.updates.send(data_point.clone());
 
-                if old_result
-                    .get_latest(state)
+                if previous
+                    .get(state)
                     .is_none_or(|previous| previous.value != data_point.value)
                 {
                     if let HomeStateValue::Temperature(id @ Temperature::Room(_), value) = &data_point.value {
@@ -228,8 +233,8 @@ mod tests {
             ]
             .into(),
         );
-        module.emit_events(&result, &StateCalculationResult::default());
-        module.emit_events(&result, &result);
+        module.emit_events(&result, &StateSnapshot::default());
+        module.emit_events(&result, &client.snapshot().context("missing first snapshot")?);
         assert_eq!(updates.len(), 4);
         assert_eq!(snapshots.len(), 2);
         assert_eq!(changes.len(), 2);
@@ -246,7 +251,7 @@ mod tests {
         let next_value = HomeStateValue::Temperature(id, DegreeCelsius(22.0));
         let next_frame = DataFrame::new([DataPoint::new(next_value.clone(), now)]);
         let next = StateCalculationResult::new(now, [(id.into(), next_frame)].into());
-        module.emit_events(&next, &result);
+        module.emit_events(&next, &snapshot);
         assert_eq!(updates.len(), 4);
         assert_eq!(snapshots.len(), 3);
         assert_eq!(changes.try_recv()?, next_value);

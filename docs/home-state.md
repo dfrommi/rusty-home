@@ -12,7 +12,9 @@ Bootstrap can replay periods before a new state had any data. During bootstrap, 
 
 Source: `app/src/home_state/mod.rs`, `app/src/home_state/calc/mod.rs`.
 
-`app/src/home_state/calc/result.rs` stores the calculated time series. `snapshot.rs` shares only the latest point of each nonempty series, the calculation time, and the publication correlation ID. A point retains its change time. If calculation produces no new value, the last point still in the series remains visible.
+`StateCalculationResult` in `app/src/home_state/calc/result.rs` owns the time series. All providers read the same previous history during calculation. Only after they finish does the loop trim and update each series in place. It keeps the point active at the cutoff and all later points. If calculation produces no new value, the last stored point remains visible with its original change time.
+
+`snapshot.rs` shares only the latest point of each nonempty series, the calculation time, and the publication correlation ID. Publication compares values with the previous snapshot, or with the last historical bootstrap result for the first live update.
 
 ## Providers and dependencies
 

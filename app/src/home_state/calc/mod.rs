@@ -1,14 +1,7 @@
-use std::collections::HashMap;
-
-use rayon::prelude::*;
-
 use crate::{
-    core::{
-        time::{DateTime, DateTimeRange, Duration},
-        timeseries::DataFrame,
-    },
+    core::time::{DateTime, DateTimeRange, Duration},
     device_state::DeviceStateClient,
-    home_state::{HomeStateId, HomeStateValue},
+    home_state::HomeStateId,
     t,
     trigger::TriggerClient,
 };
@@ -59,33 +52,7 @@ pub fn calculate_next_result(
 ) -> StateCalculationResult {
     // FIXED_NOW is a Tokio task-local and is not inherited by Rayon workers.
     let parallel = !DateTime::is_shifted();
-    let start_time = t!(now);
-    let cutoff = start_time - keep;
     let ctx = StateCalculationContext::new(device_state_client, trigger_client, current);
     let ids = HomeStateId::variants();
-    let data = calculate_state_data(&ctx, &ids, cutoff, parallel);
-
-    StateCalculationResult::new(start_time, data)
-}
-
-fn calculate_state_data(
-    ctx: &StateCalculationContext,
-    ids: &[HomeStateId],
-    cutoff: DateTime,
-    parallel: bool,
-) -> HashMap<HomeStateId, DataFrame<HomeStateValue>> {
-    let calculate = |id: &HomeStateId| match ctx.data_frame(*id, cutoff) {
-        Some(df) => Some((*id, df)),
-        None => {
-            tracing::warn!("Home state value for {:?} could not be calculated", id);
-            None
-        }
-    };
-
-    if parallel {
-        let _span = tracing::trace_span!("collect_home_state_data", state_count = ids.len()).entered();
-        ids.par_iter().filter_map(calculate).collect()
-    } else {
-        ids.iter().filter_map(calculate).collect()
-    }
+    ctx.calculate_state_data(&ids, keep, parallel)
 }

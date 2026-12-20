@@ -4,7 +4,7 @@ pub fn p(value: f64) -> Probability {
     Probability(value)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, PartialOrd)]
 pub struct Probability(f64);
 
 impl Probability {

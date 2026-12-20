@@ -1,0 +1,188 @@
+use super::*;
+use crate::{
+    core::{
+        domain::HeatingZone,
+        time::DateTime,
+        timeseries::{DataFrame, DataPoint},
+        unit::DegreeCelsius,
+    },
+    home_state::{HeatingMode, StateCalculationResult, TargetHeatingMode, Temperature},
+    t,
+};
+
+fn with_database(test: impl FnOnce(SQLiteDatabase) -> Result<()>) -> Result<()> {
+    let path = std::env::temp_dir().join(format!("rusty-home-history-{}.sqlite", rand::random::<u64>()));
+    std::fs::File::create_new(&path)?;
+    let result = test(SQLiteDatabase::open(&path)?);
+    std::fs::remove_file(path)?;
+    result
+}
+
+fn snapshot(now: DateTime, changed: DateTime, temperature: f64, trigger: i64) -> StateSnapshot {
+    let values = [
+        HomeStateValue::Temperature(Temperature::Outside, DegreeCelsius(temperature)),
+        HomeStateValue::TargetHeatingMode(
+            TargetHeatingMode::HeatingZone(HeatingZone::Bedroom),
+            HeatingMode::Manual {
+                temperature: DegreeCelsius(19.5),
+                trigger_id: trigger.into(),
+            },
+        ),
+    ];
+    let frames = values
+        .into_iter()
+        .map(|value| (HomeStateId::from(&value), DataFrame::new([DataPoint::new(value, changed)])))
+        .collect();
+    StateSnapshot::new(StateCalculationResult::new(now, frames))
+}
+
+#[test]
+fn stores_complete_initial_snapshot_and_only_changes_across_restart() -> Result<()> {
+    with_database(|db| {
+        let now = t!(now);
+        let changed = t!(1 hours ago);
+        let first = snapshot(now, changed, 12.5, 42);
+        let mut history = HomeStateHistory::new(db.clone())?;
+        history.record(&first);
+        history.record(&first);
+        drop(history);
+        let mut history = HomeStateHistory::new(db.clone())?;
+        history.record(&snapshot(now, now, 12.5, 42));
+        history.record(&snapshot(now, t!(2 hours ago), 12.5, 43));
+        let reader = db.for_reading()?;
+        let count: i64 = reader.query_row("SELECT count(*) FROM home_state", [], |row| row.get(0))?;
+        assert_eq!(count, 3);
+        let point: (i64, f64) = reader.query_row(
+            "SELECT timestamp_us, json_extract(value,'$') FROM home_state WHERE json_type(value)='real'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(point, (changed.unix_micros(), 12.5));
+        let mut modes = reader.prepare(
+            "SELECT timestamp_us, json_extract(value,'$.mode'),
+                json_extract(value,'$.temperature'), json_extract(value,'$.trigger_id')
+            FROM home_state WHERE json_type(value)='object' ORDER BY id",
+        )?;
+        let rows = modes
+            .query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?, row.get(2)?, row.get(3)?)))?
+            .collect::<rusqlite::Result<Vec<(i64, String, f64, i64)>>>()?;
+        assert_eq!(
+            rows,
+            [
+                (changed.unix_micros(), "Manual".into(), 19.5, 42),
+                (now.unix_micros(), "Manual".into(), 19.5, 43)
+            ]
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn failed_batch_rolls_back_and_retries_before_next_change() -> Result<()> {
+    with_database(|db| {
+        let mut history = HomeStateHistory::new(db.clone())?;
+        db.for_writing()?.execute_batch(
+            "CREATE TRIGGER fail_second BEFORE INSERT ON home_state
+            WHEN EXISTS (SELECT 1 FROM home_state) BEGIN SELECT RAISE(ABORT, 'test'); END;",
+        )?;
+        let now = t!(now);
+        history.record(&snapshot(now, t!(1 minutes ago), 10.0, 42));
+        let count = || {
+            db.for_reading()?
+                .query_row("SELECT count(*) FROM home_state", [], |row| row.get::<_, i64>(0))
+                .map_err(anyhow::Error::from)
+        };
+        assert_eq!(count()?, 0);
+        db.for_writing()?.execute_batch("DROP TRIGGER fail_second")?;
+        history.record(&snapshot(now, now, 11.0, 42));
+        assert_eq!(count()?, 3);
+        Ok(())
+    })
+}
+
+#[test]
+fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
+    use crate::{
+        core::{
+            domain::{Radiator, Room},
+            range::Range,
+            unit::{FanAirflow, FanSpeed, RateOfChange},
+        },
+        home_state::{
+            AdjustmentDirection, CompletionTime, FanActivity, HeatingSetPoint, Presence, TemperatureChange,
+            ValveOpeningAdjustment,
+        },
+    };
+    let db = Connection::open_in_memory()?;
+    let mut statement = db.prepare("SELECT ?1")?;
+    let zone = HeatingZone::Bedroom;
+    let values = [
+        HomeStateValue::HeatingSetPoint(
+            HeatingSetPoint::HeatingZone(zone),
+            Range::new(DegreeCelsius(19.1), DegreeCelsius(19.5)),
+        ),
+        HomeStateValue::TemperatureChange(
+            TemperatureChange::Room(Room::Bedroom),
+            RateOfChange::new(DegreeCelsius(-0.25), t!(15 minutes)),
+        ),
+        HomeStateValue::TargetHeatingMode(
+            TargetHeatingMode::HeatingZone(zone),
+            HeatingMode::Off {
+                trigger_id: i64::MAX.into(),
+            },
+        ),
+        HomeStateValue::TargetHeatingMode(TargetHeatingMode::HeatingZone(zone), HeatingMode::Comfort),
+        HomeStateValue::ValveOpeningAdjustment(
+            ValveOpeningAdjustment::Combined(Radiator::Bedroom),
+            AdjustmentDirection::MustOff,
+        ),
+        HomeStateValue::Presence(Presence::LivingRoomCouch, false),
+        HomeStateValue::FanActivity(FanActivity::LivingRoomAirPurifier, FanAirflow::Forward(FanSpeed::Medium)),
+        HomeStateValue::CompletionTime(
+            CompletionTime::WashingMachineEstimated,
+            DateTime::from_unix_millis(1797768751262),
+        ),
+    ];
+    for original in values {
+        let id = HomeStateId::from(&original);
+        let stored: String = statement.query_row([serde_json::to_string(&original)?], |row| row.get(0))?;
+        let decoded = id.deserialize(&mut serde_json::Deserializer::from_str(&stored))?;
+        assert_eq!(decoded, original);
+        let json = serde_json::from_str::<serde_json::Value>(&stored)?;
+        match decoded {
+            HomeStateValue::TemperatureChange(..) => {
+                assert_eq!(json, serde_json::json!({"per_hour":-1.0}))
+            }
+            HomeStateValue::CompletionTime(_, time) => {
+                assert_eq!(
+                    chrono::DateTime::parse_from_rfc3339(json.as_str().context("expected ISO datetime")?)?
+                        .timestamp_millis(),
+                    time.unix_millis()
+                );
+            }
+            HomeStateValue::HeatingSetPoint(..) => assert_eq!(json, serde_json::json!({"min":19.1,"max":19.5})),
+            HomeStateValue::Presence(..) => assert_eq!(json, false),
+            _ => (),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_temperature_does_not_block_heating_changes_or_restart() -> Result<()> {
+    with_database(|db| {
+        let now = t!(now);
+        let mut history = HomeStateHistory::new(db.clone())?;
+        history.record(&snapshot(now, now, 12.5, 42));
+        history.record(&snapshot(now, now, f64::NAN, 43));
+        let saved: i64 = db.for_reading()?.query_row(
+            "SELECT count(*) FROM home_state WHERE json_extract(value, '$.trigger_id') = 43",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(saved, 1);
+        drop(history);
+        HomeStateHistory::new(db)?;
+        Ok(())
+    })
+}

@@ -16,6 +16,11 @@ pub fn derive(input: TokenStream) -> TokenStream {
     let id_enum_name = format_ident!("{}Id", base_name);
     let item_trait_name = format_ident!("{}Item", base_name);
 
+    let payload_serde = input
+        .attrs
+        .iter()
+        .any(|a| a.path().is_ident("state_serde"))
+        .then(|| generate_payload_serde(&enum_name, &id_enum_name, &variants));
     let id_enum = generate_id_enum(&enum_name, &id_enum_name, &variants);
     let enum_impl = generate_enum_impl(&enum_name, &variants);
     let item_trait = generate_item_trait(&enum_name, &item_trait_name);
@@ -25,8 +30,36 @@ pub fn derive(input: TokenStream) -> TokenStream {
         #item_trait
         #id_enum
         #enum_impl
+        #payload_serde
         #(#item_impls)*
     })
+}
+
+fn generate_payload_serde(
+    enum_name: &syn::Ident,
+    id_enum_name: &syn::Ident,
+    variants: &[syn::Variant],
+) -> TokenStream2 {
+    let names = variants.iter().map(|variant| &variant.ident).collect::<Vec<_>>();
+    quote! {
+        impl serde::Serialize for #enum_name {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+                match self {
+                    #(Self::#names(_, value) => serde::Serialize::serialize(value, serializer),)*
+                }
+            }
+        }
+
+        impl<'de> serde::de::DeserializeSeed<'de> for #id_enum_name {
+            type Value = #enum_name;
+
+            fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> std::result::Result<Self::Value, D::Error> {
+                match self {
+                    #(Self::#names(item) => Ok(#enum_name::#names(item, serde::Deserialize::deserialize(deserializer)?)),)*
+                }
+            }
+        }
+    }
 }
 
 fn generate_enum_impl(enum_name: &syn::Ident, variants: &[syn::Variant]) -> TokenStream2 {

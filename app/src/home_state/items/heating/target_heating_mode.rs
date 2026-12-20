@@ -17,7 +17,8 @@ use crate::{
     trigger::{HeatingRequest, UserTrigger, UserTriggerId, UserTriggerTarget},
 };
 
-#[derive(Debug, Clone, PartialEq, derive_more::Display)]
+#[derive(Debug, Clone, PartialEq, derive_more::Display, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "mode")]
 pub enum HeatingMode {
     EnergySaving,
     Comfort,
@@ -25,10 +26,15 @@ pub enum HeatingMode {
 
     Away,
 
-    #[display("Manual[{}]", _0)]
-    Manual(DegreeCelsius, UserTriggerId),
+    #[display("Manual[{temperature}]")]
+    Manual {
+        temperature: DegreeCelsius,
+        trigger_id: UserTriggerId,
+    },
     #[display("Off")]
-    Off(UserTriggerId),
+    Off {
+        trigger_id: UserTriggerId,
+    },
 }
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, Id, EnumVariants)]
@@ -117,8 +123,13 @@ impl TargetHeatingModeStateProvider {
             return None;
         };
         let mode = match request {
-            HeatingRequest::Off => HeatingMode::Off(user_trigger.id.clone()),
-            HeatingRequest::Heat(target) => HeatingMode::Manual(*target, user_trigger.id.clone()),
+            HeatingRequest::Off => HeatingMode::Off {
+                trigger_id: user_trigger.id.clone(),
+            },
+            HeatingRequest::Heat(target) => HeatingMode::Manual {
+                temperature: *target,
+                trigger_id: user_trigger.id.clone(),
+            },
             HeatingRequest::Auto => return None,
         };
         Some(UserHeatingOverride {
@@ -223,8 +234,13 @@ mod tests {
                 let zone = TargetHeatingMode::HeatingZone(HeatingZone::LivingRoom);
                 for requested in [t!(20 minutes ago), t!(1 minutes ago)] {
                     for mode in [
-                        HeatingMode::Off(1_i64.into()),
-                        HeatingMode::Manual(DegreeCelsius(21.0), 1_i64.into()),
+                        HeatingMode::Off {
+                            trigger_id: 1_i64.into(),
+                        },
+                        HeatingMode::Manual {
+                            temperature: DegreeCelsius(21.0),
+                            trigger_id: 1_i64.into(),
+                        },
                     ] {
                         let result = calculate_heating_mode(
                             &zone,
@@ -268,7 +284,10 @@ mod tests {
                         occupancy,
                         Some(UserHeatingOverride {
                             timestamp: t!(61 minutes ago),
-                            mode: HeatingMode::Manual(DegreeCelsius(21.0), 1_i64.into()),
+                            mode: HeatingMode::Manual {
+                                temperature: DegreeCelsius(21.0),
+                                trigger_id: 1_i64.into()
+                            },
                         }),
                     ),
                     HeatingMode::Comfort,

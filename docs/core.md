@@ -10,6 +10,12 @@ An elapsed-time check therefore measures the duration of the stored state, not s
 
 Source: `app/src/core/timeseries/dataframe.rs`, `app/src/home_state/calc/context.rs`.
 
+## Serialization
+
+- `DateTime` uses Chrono's RFC 3339 timestamp with an offset. `Duration` uses ISO 8601 strings, for example `PT8H15M`. Serialization drops fractional seconds.
+- `Range<T>` writes `min` and `max` using the payload type's representation. It also reads the previous `from` and `to` keys.
+- `RateOfChange<T>` stores and compares the hourly rate. Its sole serialized field is `per_hour`. Both constructors normalize once. Intervals below one second still give a zero rate. The original observation interval is not retained.
+
 ## Interpolation and historical features
 
 - `LastSeenInterpolator` holds the previous value: use it for booleans and categories.

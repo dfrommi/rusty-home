@@ -5,7 +5,7 @@ mod state_trace;
 
 use proc_macro::TokenStream;
 
-#[proc_macro_derive(StateEnumDerive)]
+#[proc_macro_derive(StateEnumDerive, attributes(state_serde))]
 pub fn state_enum_derive(input: TokenStream) -> TokenStream {
     state_enum::derive(input)
 }

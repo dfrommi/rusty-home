@@ -79,6 +79,8 @@ The old Infinity/API-backed state and offline panels and their Grafana API endpo
 
 Home-state metric names use the state type name. Common labels follow the device metric pattern. Exact suffixes, enum labels, and value encodings are in `app/src/observability/adapter/home_metrics.rs`.
 
+`target_heating_mode_manual_temperature` records the requested temperature in °C only in manual mode. For queries, check `target_heating_mode{enum_variant="manual"} == 1` for the same zone. A previous temperature sample can remain visible after manual mode ends.
+
 ### Buffering
 
 `MetricBatch` in `app/src/observability/mod.rs` sends at most 500 metrics per request, splitting larger inputs. Failed batches are logged and discarded, not accumulated for retry. The two input queues are bounded independently; see [infrastructure](infrastructure.md) for overflow reporting. It checks for a 15-second elapsed flush after a selected event or poll wakes the loop; there is no dedicated 15-second timer, so buffered metrics can wait until the next event or poll. Device-state polls run every 30 seconds and availability polls every 60 seconds. Timestamps are normalized to `now` when buffered rather than preserving the incoming state timestamp.
@@ -132,6 +134,10 @@ Discover available label values: `gcx logs labels -d grafanacloud-logs -l <label
 **Pitfall:** log and trace filters can differ. Inspect the running monitoring configuration before assuming rule decision messages are available in Loki. A message may be retained as a trace span event even when its log level is filtered from log export.
 
 ---
+
+## Home-state recording traces
+
+`record_home_state` under `update_context` measures change detection, JSON validation and SQLite writes after publication. `retry=true` means the span also includes a previous snapshot's retry. `changes` counts rows committed for the current snapshot only. Zero means no write was needed for that snapshot. The field is absent if its database write failed.
 
 ## Planning and Execution Traces
 

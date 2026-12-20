@@ -27,7 +27,7 @@ impl DerivedStateProvider<HeatingSetPoint, Range<DegreeCelsius>> for HeatingSetP
             HeatingSetPoint::HeatingZone(zone) => {
                 let id = TargetHeatingMode::HeatingZone(zone);
                 let mode = match ctx.get(id)?.value {
-                    HeatingMode::Off(_) => super::target_heating_mode::automatic_mode(id, ctx)?,
+                    HeatingMode::Off { .. } => super::target_heating_mode::automatic_mode(id, ctx)?,
                     mode => mode,
                 };
                 setpoint_for_mode(zone, &mode)
@@ -69,8 +69,8 @@ fn setpoint_for_mode(zone: HeatingZone, mode: &HeatingMode) -> Option<Range<Degr
     let is_warmish_outside = (3..=9).contains(&now.month()) && (now.time().is_between(t!(7:00), t!(21:00)));
 
     let t = match (zone, mode) {
-        (_, Off(_)) => return None,
-        (_, Manual(t, _)) => t.0,
+        (_, Off { .. }) => return None,
+        (_, Manual { temperature: t, .. }) => t.0,
 
         (_, _) if is_warmish_outside => 15.0,
         (LivingRoom, Away) => 17.0,
@@ -94,9 +94,9 @@ fn setpoint_for_mode(zone: HeatingZone, mode: &HeatingMode) -> Option<Range<Degr
 
     //range: 0.2 - 1.0 with 0.2 increments
     let offset = match (zone, mode) {
-        (_, Off(_)) => return None,
+        (_, Off { .. }) => return None,
         (Bedroom, Sleep) => 0.8,
-        (_, Comfort) | (_, Manual(_, _)) => 0.4,
+        (_, Comfort) | (_, Manual { .. }) => 0.4,
         (_, EnergySaving) | (_, Sleep) | (_, Away) => 1.0,
     };
 

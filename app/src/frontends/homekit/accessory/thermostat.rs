@@ -58,8 +58,8 @@ impl Accessory for Thermostat {
             }
             HomeStateValue::TargetHeatingMode(TargetHeatingMode::HeatingZone(zone), mode) if *zone == self.zone => {
                 let state = match mode {
-                    HeatingMode::Off(_) => 0,
-                    HeatingMode::Manual(..) => 1,
+                    HeatingMode::Off { .. } => 0,
+                    HeatingMode::Manual { .. } => 1,
                     HeatingMode::Comfort | HeatingMode::Sleep | HeatingMode::EnergySaving | HeatingMode::Away => 3,
                 };
                 events.push(self.event(HomekitCharacteristic::TargetHeatingCoolingState, serde_json::json!(state)));
@@ -221,8 +221,19 @@ mod tests {
         let zone = HeatingZone::Bedroom;
         let mut thermostat = Thermostat::new("Test", zone);
         for (mode, expected) in [
-            (HeatingMode::Off(1_i64.into()), 0),
-            (HeatingMode::Manual(DegreeCelsius(21.0), 2_i64.into()), 1),
+            (
+                HeatingMode::Off {
+                    trigger_id: 1_i64.into(),
+                },
+                0,
+            ),
+            (
+                HeatingMode::Manual {
+                    temperature: DegreeCelsius(21.0),
+                    trigger_id: 2_i64.into(),
+                },
+                1,
+            ),
             (HeatingMode::Sleep, 3),
         ] {
             let events =

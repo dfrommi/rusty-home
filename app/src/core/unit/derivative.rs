@@ -3,15 +3,21 @@ use crate::{
     t,
 };
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 pub struct RateOfChange<T> {
-    delta: T,
-    duration: Duration,
+    per_hour: T,
 }
 
-impl<T: Clone> RateOfChange<T> {
+impl<T: Clone + std::ops::Mul<f64, Output = T>> RateOfChange<T> {
     pub fn new(delta: T, duration: Duration) -> Self {
-        RateOfChange { delta, duration }
+        let factor = if duration < t!(1 seconds) {
+            0.0
+        } else {
+            t!(1 hours).as_secs_f64() / duration.as_secs_f64()
+        };
+        Self {
+            per_hour: delta * factor,
+        }
     }
 
     pub fn from_dps(dp1: &DataPoint<T>, dp2: &DataPoint<T>) -> Self
@@ -23,65 +29,49 @@ impl<T: Clone> RateOfChange<T> {
         } else {
             (dp2, dp1)
         };
-
-        let delta = next.value.clone() - prev.value.clone();
-        let duration = next.timestamp.elapsed_since(prev.timestamp);
-
-        RateOfChange { delta, duration }
+        Self::new(
+            next.value.clone() - prev.value.clone(),
+            next.timestamp.elapsed_since(prev.timestamp),
+        )
     }
 
-    pub fn per_hour(&self) -> T
-    where
-        T: std::ops::Mul<f64, Output = T>,
-    {
-        self.per(t!(1 hours))
+    pub fn per_hour(&self) -> T {
+        self.per_hour.clone()
     }
 
-    pub fn per_minute(&self) -> T
-    where
-        T: std::ops::Mul<f64, Output = T>,
-    {
+    pub fn per_minute(&self) -> T {
         self.per(t!(1 minutes))
     }
 
-    pub fn per(&self, duration: Duration) -> T
-    where
-        T: std::ops::Mul<f64, Output = T>,
-    {
-        if self.duration < t!(1 seconds) {
-            return self.delta.clone() * 0.0;
-        }
-
-        let factor = duration.as_secs_f64() / self.duration.as_secs_f64();
-        self.delta.clone() * factor
+    pub fn per(&self, duration: Duration) -> T {
+        self.per_hour.clone() * duration.as_hours_f64()
     }
 }
 
-impl<T> PartialEq for RateOfChange<T>
-where
-    T: std::ops::Mul<f64, Output = T> + PartialEq + Clone,
-{
-    fn eq(&self, other: &Self) -> bool {
-        self.per_minute() == other.per_minute()
-    }
-}
-
-// impl<T> Eq for RateOfChange<T> where T: std::ops::Mul<f64, Output = T> + PartialEq + Clone {}
-
-impl<T> PartialOrd for RateOfChange<T>
-where
-    T: std::ops::Mul<f64, Output = T> + PartialOrd + Clone,
-{
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        self.per_minute().partial_cmp(&other.per_minute())
-    }
-}
-
-impl<T> std::fmt::Display for RateOfChange<T>
-where
-    T: Clone + std::fmt::Display + std::ops::Mul<f64, Output = T>,
-{
+impl<T: std::fmt::Display> std::fmt::Display for RateOfChange<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}/h", self.per_hour())
+        write!(f, "{}/h", self.per_hour)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equivalent_intervals_have_one_hourly_representation() -> serde_json::Result<()> {
+        let rate = RateOfChange::new(0.11, t!(528 seconds));
+        assert_eq!(rate, RateOfChange::new(0.75, t!(1 hours)));
+        assert_eq!(rate.per(t!(15 minutes)), 0.1875);
+        let json = serde_json::to_string(&rate)?;
+        assert_eq!(json, r#"{"per_hour":0.75}"#);
+        assert_eq!(serde_json::from_str::<RateOfChange<f64>>(&json)?, rate);
+        Ok(())
+    }
+
+    #[test]
+    fn ignores_intervals_shorter_than_one_second() {
+        assert_eq!(RateOfChange::new(1.0, Duration::millis(999)).per_hour(), 0.0);
+        assert_eq!(RateOfChange::new(1.0, t!(1 seconds)).per_hour(), 3600.0);
     }
 }

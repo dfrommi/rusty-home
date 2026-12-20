@@ -123,7 +123,10 @@ fn same_setpoint_new_manual_trigger_initializes_again_and_both_actions_keep_the_
     let mut history = ActivationHistory::new();
     let mut run = HeatingRun::idle(Radiator::Kitchen, HeatingMode::Comfort);
     for id in [UserTriggerId::from(1), UserTriggerId::from(2)] {
-        run.mode = HeatingMode::Manual(DegreeCelsius(20.0), id.clone());
+        run.mode = HeatingMode::Manual {
+            temperature: DegreeCelsius(20.0),
+            trigger_id: id.clone(),
+        };
         run.since = run.snapshot_time;
         let (target, trigger) = run.plan(&mut history)?;
         assert!(matches!(target, HeatingTargetState::Heat { .. }));
@@ -157,7 +160,7 @@ fn sleep_initializes_only_the_bedroom() -> Result<()> {
 #[test]
 fn explicit_off_keeps_the_trigger_and_does_not_initialize_with_the_displayed_target() -> Result<()> {
     let id = UserTriggerId::from(1);
-    let run = HeatingRun::idle(Radiator::Kitchen, HeatingMode::Off(id.clone()));
+    let run = HeatingRun::idle(Radiator::Kitchen, HeatingMode::Off { trigger_id: id.clone() });
     assert_eq!(run.plan(&mut ActivationHistory::new())?, (HeatingTargetState::Off, Some(id)));
     Ok(())
 }

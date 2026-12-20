@@ -89,18 +89,26 @@ pub fn to_metrics(dp: DataPoint<HomeStateValue>) -> Vec<Metric> {
                 ("comfort", v == HeatingMode::Comfort),
                 ("sleep", v == HeatingMode::Sleep),
                 ("away", v == HeatingMode::Away),
-                ("manual", matches!(v, HeatingMode::Manual(_, _))),
-                ("off", matches!(v, HeatingMode::Off(_))),
+                ("manual", matches!(v, HeatingMode::Manual { .. })),
+                ("off", matches!(v, HeatingMode::Off { .. })),
             ];
 
-            modes_and_values
+            let mut metrics: Vec<_> = modes_and_values
                 .into_iter()
                 .map(|(mode, value)| Metric {
                     id: metric_id(&home_state_id, "", vec![MetricLabel::EnumVariant(mode.to_string())]),
                     timestamp,
                     value: if value { 1.0 } else { 0.0 },
                 })
-                .collect()
+                .collect();
+            if let HeatingMode::Manual { temperature, .. } = v {
+                metrics.push(Metric {
+                    id: metric_id(&home_state_id, "manual_temperature", vec![]),
+                    timestamp,
+                    value: temperature.0,
+                });
+            }
+            metrics
         }
     }
 }
@@ -140,6 +148,35 @@ mod tests {
         core::{domain::Radiator, unit::Percent},
         home_state::ValveOpening,
     };
+
+    #[test]
+    fn exports_manual_temperature_only_during_manual_mode() {
+        use crate::{
+            core::{domain::HeatingZone, unit::DegreeCelsius},
+            home_state::TargetHeatingMode,
+        };
+        let metrics = |mode| {
+            to_metrics(DataPoint::new(
+                HomeStateValue::TargetHeatingMode(TargetHeatingMode::HeatingZone(HeatingZone::Bedroom), mode),
+                t!(now),
+            ))
+        };
+        let manual = metrics(HeatingMode::Manual {
+            temperature: DegreeCelsius(20.5),
+            trigger_id: 42.into(),
+        });
+        let automatic = metrics(HeatingMode::Comfort);
+        assert_eq!(automatic.len(), 6);
+        assert_eq!(manual.len(), 7);
+        assert_eq!(manual[6].id.name, "target_heating_mode_manual_temperature");
+        assert_eq!(manual[6].value, 20.5);
+        assert!(
+            manual[6]
+                .id
+                .labels
+                .contains(&MetricLabel::Variant("heating_zone::bedroom".into()))
+        );
+    }
 
     #[test]
     fn configured_opening_has_its_own_valve_opening_item() {

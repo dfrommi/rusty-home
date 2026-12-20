@@ -29,7 +29,7 @@ impl Rule for PauseHeatingForVentilation {
         let target_mode = ctx.current(TargetHeatingMode::HeatingZone(zone))?;
 
         let manual_request_ts = match &target_mode {
-            HeatingMode::Manual(_, trigger_id) | HeatingMode::Off(trigger_id) => ctx
+            HeatingMode::Manual { trigger_id, .. } | HeatingMode::Off { trigger_id } => ctx
                 .latest_trigger(UserTriggerTarget::Heating(zone))
                 .filter(|trigger| trigger.id == *trigger_id)
                 .map(|trigger| trigger.timestamp),
@@ -84,7 +84,10 @@ mod tests {
     }
 
     fn manual_mode() -> HeatingMode {
-        HeatingMode::Manual(DegreeCelsius(20.0), UserTriggerId::from(1))
+        HeatingMode::Manual {
+            temperature: DegreeCelsius(20.0),
+            trigger_id: UserTriggerId::from(1),
+        }
     }
 
     #[tokio::test]

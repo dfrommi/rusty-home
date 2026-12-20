@@ -1,6 +1,8 @@
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Range<T> {
+    #[serde(rename = "min", alias = "from")]
     from: T,
+    #[serde(rename = "max", alias = "to")]
     to: T,
 }
 
@@ -44,5 +46,18 @@ where
 impl<T> From<Range<T>> for (T, T) {
     fn from(val: Range<T>) -> Self {
         (val.from, val.to)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_min_max_and_accepts_legacy_bounds() -> serde_json::Result<()> {
+        let range = Range::new(4, 2);
+        assert_eq!(serde_json::to_value(&range)?, serde_json::json!({"min":2, "max":4}));
+        assert_eq!(serde_json::from_str::<Range<i32>>(r#"{"from":2,"to":4}"#)?, range);
+        Ok(())
     }
 }

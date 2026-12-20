@@ -18,7 +18,7 @@ impl DerivedStateProvider<HeatingPermitted, bool> for HeatingPermittedStateProvi
     fn calculate_current(&self, id: HeatingPermitted, ctx: &StateCalculationContext) -> Option<bool> {
         let HeatingPermitted::Radiator(radiator) = id;
         let zone = radiator.heating_zone();
-        if matches!(ctx.get(TargetHeatingMode::HeatingZone(zone))?.value, HeatingMode::Off(_)) {
+        if matches!(ctx.get(TargetHeatingMode::HeatingZone(zone))?.value, HeatingMode::Off { .. }) {
             tracing::debug!(%radiator, reason="mode_off", "Heating not permitted");
             return Some(false);
         }

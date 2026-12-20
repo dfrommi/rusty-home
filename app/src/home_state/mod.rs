@@ -1,5 +1,6 @@
 mod calc;
 mod items;
+mod persistence;
 
 use anyhow::Context;
 
@@ -36,6 +37,7 @@ impl HomeStateClient {
 pub struct SnapshotUpdated;
 
 pub struct HomeStateModule {
+    history: persistence::HomeStateHistory,
     duration: Duration,
     device_state: DeviceStateClient,
     trigger_client: TriggerClient,
@@ -50,6 +52,7 @@ pub struct HomeStateModule {
 
 impl HomeStateModule {
     pub fn new(
+        db: infrastructure::SQLiteDatabase,
         duration: Duration,
         device_state_rx: EventListener<()>,
         trigger_rx: EventListener<TriggerEvent>,
@@ -59,8 +62,9 @@ impl HomeStateModule {
         updates: EventEmitter<DataPoint<HomeStateValue>>,
         changes: EventEmitter<HomeStateValue>,
         temperatures: EventEmitter<(Temperature, DegreeCelsius)>,
-    ) -> Self {
-        Self {
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            history: persistence::HomeStateHistory::new(db)?,
             duration,
             device_state,
             trigger_client,
@@ -71,14 +75,14 @@ impl HomeStateModule {
             updates,
             changes,
             temperatures,
-        }
+        })
     }
 
     pub fn client(&self) -> HomeStateClient {
         self.client.clone()
     }
 
-    pub async fn bootstrap(&self) -> anyhow::Result<StateCalculationResult> {
+    pub async fn bootstrap(&mut self) -> anyhow::Result<StateCalculationResult> {
         tracing::info!("Starting bootstrap of home state context");
         let state_result =
             bootstrap_context(self.duration.clone(), self.device_state.clone(), self.trigger_client.clone())
@@ -119,7 +123,7 @@ impl HomeStateModule {
     }
 
     #[tracing::instrument(skip_all)]
-    fn update_context(&self, old_result: StateCalculationResult) -> StateCalculationResult {
+    fn update_context(&mut self, old_result: StateCalculationResult) -> StateCalculationResult {
         tracing::trace!("Updating home state context");
 
         // The last bootstrap step has no published snapshot yet.
@@ -135,7 +139,9 @@ impl HomeStateModule {
             calculate_next_result(duration, old_result, device_state, trigger_client)
         };
 
-        self.emit_events(&new_result, &previous);
+        let snapshot = StateSnapshot::new(&new_result);
+        self.emit_events(&snapshot, &previous);
+        self.history.record(&snapshot);
 
         tracing::trace!("Completed update of home state context");
 
@@ -143,8 +149,7 @@ impl HomeStateModule {
     }
 
     #[tracing::instrument(skip_all)]
-    fn emit_events(&self, new_result: &StateCalculationResult, previous: &StateSnapshot) {
-        let new_snapshot = StateSnapshot::new(new_result);
+    fn emit_events(&self, new_snapshot: &StateSnapshot, previous: &StateSnapshot) {
         *self.client.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(new_snapshot.clone());
 
         for state in HomeStateId::variants() {
@@ -188,7 +193,7 @@ mod tests {
         let (device_updates, _device_updates_rx) = event_channel(1, "device_updates");
         let triggers = TriggerModule::new(db.clone(), trigger_tx)?;
         let devices = DeviceStateClient::new(
-            db,
+            db.clone(),
             DeviceAvailabilityConfig {
                 default_offline_after: t!(1 hours),
                 overrides: vec![],
@@ -201,6 +206,7 @@ mod tests {
         let (updates_tx, updates) = event_channel(4, "updates");
         let (snapshots_tx, snapshots) = event_channel(8, "snapshots");
         let module = HomeStateModule::new(
+            db.clone(),
             t!(1 hours),
             device_rx,
             trigger_rx,
@@ -210,7 +216,7 @@ mod tests {
             updates_tx,
             changes_tx,
             temperatures_tx,
-        );
+        )?;
         let client = module.client();
         let now = t!(now);
         let changed = t!(1 minutes ago);
@@ -233,8 +239,9 @@ mod tests {
             ]
             .into(),
         );
-        module.emit_events(&result, &StateSnapshot::default());
-        module.emit_events(&result, &client.snapshot().context("missing first snapshot")?);
+        let first = StateSnapshot::new(result);
+        module.emit_events(&first, &StateSnapshot::default());
+        module.emit_events(&first, &client.snapshot().context("missing first snapshot")?);
         assert_eq!(updates.len(), 4);
         assert_eq!(snapshots.len(), 2);
         assert_eq!(changes.len(), 2);
@@ -251,7 +258,7 @@ mod tests {
         let next_value = HomeStateValue::Temperature(id, DegreeCelsius(22.0));
         let next_frame = DataFrame::new([DataPoint::new(next_value.clone(), now)]);
         let next = StateCalculationResult::new(now, [(id.into(), next_frame)].into());
-        module.emit_events(&next, &snapshot);
+        module.emit_events(&StateSnapshot::new(next), &snapshot);
         assert_eq!(updates.len(), 4);
         assert_eq!(snapshots.len(), 3);
         assert_eq!(changes.try_recv()?, next_value);
@@ -260,7 +267,11 @@ mod tests {
             client.snapshot().context("missing latest snapshot")?.try_get(id)?.value,
             DegreeCelsius(22.0)
         );
-        drop((module, triggers));
+        let rows = db
+            .for_reading()?
+            .query_row("SELECT count(*) FROM home_state", [], |row| row.get::<_, i64>(0))?;
+        assert_eq!(rows, 0, "event publication must not write history");
+        drop((module, triggers, db));
         std::fs::remove_file(path)?;
         Ok(())
     }

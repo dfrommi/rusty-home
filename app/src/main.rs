@@ -79,7 +79,8 @@ pub async fn main() -> anyhow::Result<()> {
     }
 
     let trigger_module = trigger::TriggerModule::new(infrastructure.sqlite_database.clone(), trigger_tx)?;
-    let home_state_module = HomeStateModule::new(
+    let mut home_state_module = HomeStateModule::new(
+        infrastructure.sqlite_database.clone(),
         t!(25 hours),
         device_changes_rx,
         trigger_rx,
@@ -89,7 +90,7 @@ pub async fn main() -> anyhow::Result<()> {
         home_updates_tx,
         home_changes_tx,
         temperatures_tx,
-    );
+    )?;
 
     let command_module = CommandModule::new(tasmota, z2m.clone(), lgtv, ha.clone(), &settings.nuki, thermostat_client);
 

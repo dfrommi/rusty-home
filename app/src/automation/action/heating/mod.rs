@@ -42,7 +42,7 @@ fn heating_command(
         target_state,
     };
 
-    if let HeatingMode::Manual(_, trigger_id) | HeatingMode::Off(trigger_id) = mode {
+    if let HeatingMode::Manual { trigger_id, .. } | HeatingMode::Off { trigger_id } = mode {
         tracing::info!("Heating override active; applying target heating demand");
         Ok(RuleResult::ExecuteTrigger(command.into(), trigger_id))
     } else {

@@ -1,6 +1,6 @@
 use std::fmt::Display;
 
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, PartialOrd)]
 pub struct AllergenIndexValue(pub i64);
 
 impl Display for AllergenIndexValue {
@@ -21,7 +21,7 @@ impl From<f64> for AllergenIndexValue {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, PartialOrd)]
 pub struct MicrogramsPerCubicMeter(pub f64);
 
 impl Display for MicrogramsPerCubicMeter {

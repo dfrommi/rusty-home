@@ -15,7 +15,7 @@ use crate::{
 pub(super) fn target_valve_opening(radiator: Radiator, ctx: &StateCalculationContext) -> Option<Percent> {
     let mode = ctx.get(TargetHeatingMode::from_radiator(radiator))?;
 
-    if matches!(mode.value, HeatingMode::Off(_)) {
+    if matches!(mode.value, HeatingMode::Off { .. }) {
         return Some(Percent(0.0));
     }
     if !ctx.get(HeatingActive::Radiator(radiator))?.value {
@@ -136,10 +136,10 @@ impl ControlLimits {
         let max_opening = match mode {
             HeatingMode::EnergySaving => Percent(40.0),
             HeatingMode::Comfort => Percent(50.0),
-            HeatingMode::Manual(_, _) => Percent(60.0),
+            HeatingMode::Manual { .. } => Percent(60.0),
             HeatingMode::Sleep => Percent(40.0),
             HeatingMode::Away => Percent(30.0),
-            HeatingMode::Off(_) => Percent(0.0),
+            HeatingMode::Off { .. } => Percent(0.0),
         };
         Self {
             step,

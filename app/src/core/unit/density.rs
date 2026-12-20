@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use derive_more::AsRef;
 
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, AsRef)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, PartialOrd, AsRef)]
 pub struct GramPerCubicMeter(pub f64);
 
 impl From<&GramPerCubicMeter> for f64 {

@@ -53,6 +53,7 @@ use crate::t;
 use r#macro::StateEnumDerive;
 
 #[derive(Debug, Clone, PartialEq, StateEnumDerive)]
+#[state_serde]
 pub enum HomeStateValue {
     AbsoluteHumidity(AbsoluteHumidity, GramPerCubicMeter),
     AllergenIndex(AllergenIndex, AllergenIndexValue),

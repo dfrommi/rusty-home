@@ -22,7 +22,7 @@ pub enum ValveOpeningAdjustment {
     Combined(Radiator),
 }
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq, derive_more::Display)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, derive_more::Display, serde::Serialize, serde::Deserialize)]
 pub enum AdjustmentDirection {
     #[display("must increase")]
     MustIncrease = 2,
@@ -62,7 +62,7 @@ impl DerivedStateProvider<ValveOpeningAdjustment, AdjustmentDirection> for Valve
         };
         let zone = radiator.heating_zone();
         let mode = ctx.get(TargetHeatingMode::from_radiator(radiator))?.value;
-        if matches!(mode, HeatingMode::Off(_)) {
+        if matches!(mode, HeatingMode::Off { .. }) {
             return Some(AdjustmentDirection::MustOff);
         }
         let heating = ctx.get(HeatingActive::Radiator(radiator))?.value;
@@ -98,10 +98,10 @@ fn radiator_adjustment(
     heating: bool,
 ) -> AdjustmentDirection {
     let allowed_rise = match mode {
-        HeatingMode::Manual(..) => 14.0,
+        HeatingMode::Manual { .. } => 14.0,
         HeatingMode::Comfort => 11.0,
         HeatingMode::EnergySaving | HeatingMode::Sleep => 8.0,
-        HeatingMode::Off(_) | HeatingMode::Away => 6.0,
+        HeatingMode::Off { .. } | HeatingMode::Away => 6.0,
     };
     let limit = room + DegreeCelsius(allowed_rise);
     // The existing surface threshold uses one third of the absolute Celsius limit, not the rise.
@@ -116,9 +116,9 @@ fn room_adjustment(
     heating: bool,
 ) -> AdjustmentDirection {
     let min_rise_per_hour = match mode {
-        HeatingMode::Manual(..) | HeatingMode::Comfort => 0.75,
+        HeatingMode::Manual { .. } | HeatingMode::Comfort => 0.75,
         HeatingMode::EnergySaving | HeatingMode::Sleep => 0.5,
-        HeatingMode::Off(_) | HeatingMode::Away => 0.2,
+        HeatingMode::Off { .. } | HeatingMode::Away => 0.2,
     };
     let limit = *target.to();
     if heating && room < limit && change < RateOfChange::new(DegreeCelsius(min_rise_per_hour), t!(1 hours)) {
@@ -205,6 +205,17 @@ fn slow_warming_takes_priority_inside_the_upper_band_only_while_heating() {
         let change = RateOfChange::new(C(rise), t!(1 hours));
         assert_eq!(room_adjustment(C(room), change, &band, &HeatingMode::Comfort, active), expected);
     }
+}
+
+#[test]
+fn rise_at_hourly_threshold_does_not_force_an_increase() {
+    let band = Range::new(DegreeCelsius(19.6), DegreeCelsius(20.0));
+    // 0.11 °C in 528 seconds is exactly the Comfort threshold of 0.75 °C/h.
+    let change = RateOfChange::new(DegreeCelsius(0.11), t!(528 seconds));
+    assert_eq!(
+        room_adjustment(DegreeCelsius(19.9), change, &band, &HeatingMode::Comfort, true),
+        AdjustmentDirection::ShouldDecrease
+    );
 }
 
 #[test]

@@ -12,3 +12,7 @@ The crate provides `StateEnumDerive`, `Id`, `IdDelegation`, and `EnumVariants`. 
 
 The enum **must** be named `*Value` (e.g., `DeviceStateValue`). The macro strips the `Value` suffix to generate the ID enum name (e.g., `DeviceStateId`).
 
+
+## State payload serialization
+
+`#[state_serde]` on a `StateEnumDerive` enum implements `serde::Serialize` on the value and `serde::de::DeserializeSeed` on its generated ID. The serialized payload does not contain its item ID or enum variant. The caller must supply the matching ID to recover the value. The payload type defines its representation; the macro does not select a format. See `app/src/home_state/items/mod.rs` and `app/src/home_state/persistence/mod.rs`.

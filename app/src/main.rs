@@ -32,8 +32,7 @@ struct Infrastructure {
 pub async fn main() -> anyhow::Result<()> {
     let settings = Settings::new().expect("Error reading configuration");
 
-    let monitoring = settings.monitoring.init()?;
-    let bootstrap_monitoring = monitoring.enter_bootstrap_mode()?;
+    settings.monitoring.init()?;
 
     let infrastructure = Infrastructure::init(&settings).await?;
 
@@ -129,14 +128,13 @@ pub async fn main() -> anyhow::Result<()> {
     };
 
     let thermostat_home_state = home_state_module.client();
-    let initial_home_state = home_state_module.bootstrap().await?;
-    bootstrap_monitoring.finish()?;
+    home_state_module.update_context();
 
     tracing::info!("Starting main loop");
     let tasks = vec![
         spawn_app_task("device-state", device_state_module.run()),
         spawn_app_task("automation", automation_module.run()),
-        spawn_app_task("home-state", home_state_module.run(initial_home_state)),
+        spawn_app_task("home-state", home_state_module.run()),
         spawn_app_task("observability", observability_module.run()),
         spawn_app_task("http-server", http_server_exec),
         spawn_app_task("thermostat", thermostat_module.run(temperatures_rx, thermostat_home_state)),

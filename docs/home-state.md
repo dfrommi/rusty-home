@@ -4,23 +4,23 @@ Home state derives higher-level values from raw device state, other home states,
 
 ## Calculation and events
 
-A device-state change notification resets a 50 ms debounce timer. A new trigger causes immediate recalculation. After calculation the next regular update is scheduled for 30 seconds later. Publication replaces the current snapshot before sending notifications. Separate [queues](infrastructure.md) carry all populated points to observability, changed values to HomeKit, and changed room temperatures to the thermostat ACL. The first point counts as a change. One `SnapshotUpdated` notification wakes automation after each publication. Historical bootstrap steps do not publish.
+A device-state change notification resets a 50 ms debounce timer. A new trigger causes immediate recalculation. After calculation the next regular update is scheduled for 30 seconds later. Publication replaces the current snapshot before sending notifications. Separate [queues](infrastructure.md) carry all populated points to observability, changed values to HomeKit, and changed room temperatures to the thermostat ACL. The first point counts as a change. One `SnapshotUpdated` notification wakes automation after each publication.
 
-Live calculation uses Rayon. Historical bootstrap shifts time in 30-second steps and stays sequential because the Tokio time override is not inherited by Rayon workers.
-
-Bootstrap can replay periods before a new state had any data. During bootstrap, `lib/infrastructure/src/monitoring/mod.rs` logs only errors from `app::home_state::calc` and its submodules. Other modules still log warnings and errors. Normal filters resume after bootstrap.
+Live calculation uses Rayon. Shifted-time calculations in tests stay sequential because Rayon workers do not inherit the Tokio time override.
 
 Source: `app/src/home_state/mod.rs`, `app/src/home_state/calc/mod.rs`.
 
 `StateCalculationResult` in `app/src/home_state/calc/result.rs` owns the time series. All providers read the same previous history during calculation. Only after they finish does the loop trim and update each series in place. It keeps the point active at the cutoff and all later points. If calculation produces no new value, the last stored point remains visible with its original change time.
 
-`snapshot.rs` shares only the latest point of each nonempty series, the calculation time, and the publication correlation ID. Publication compares values with the previous snapshot, or with the last historical bootstrap result for the first live update.
+`snapshot.rs` shares only the latest point of each nonempty series, the calculation time, and the publication correlation ID. Publication compares values with the previous snapshot, or with the restored values for the first live update.
 
 ## SQLite change history
 
-`app/src/home_state/persistence/` collects live snapshots. Startup still runs the 25-hour bootstrap. It reads only the latest SQLite value per tag for deduplication, not to seed calculations. Historical replay steps do not write rows.
+At startup, `app/src/home_state/persistence/` restores the last 25 hours of changes for each current tag, including the point active at the cutoff with its original timestamp. For identical timestamps, the last row by ID wins. The same rows seed the in-memory history and write deduplication. Invalid timestamps or incompatible payloads in the selected rows stop startup with the tag name.
 
-After notifying subscribers, the calculation loop compares every populated point against the last committed Rust value. This includes the first live snapshot, even if it matches the last bootstrap step. Serde validates each changed payload. Invalid values are logged and skipped without updating their stored history. One transaction appends all valid changes. A failed transaction gets one retry before the next snapshot. Repeated failures can leave gaps. No heartbeat or downtime records are stored.
+The module calculates and publishes once before the main loop starts. It does not replay inputs, fill downtime gaps, or recalculate old values with new logic. Items without stored points start with empty history. Live calculations use the rolling in-memory history.
+
+After notifying subscribers, the calculation loop compares every populated point against the last committed Rust value. Serde validates each changed payload. Invalid values are logged and skipped without updating their stored history. One transaction appends all valid changes. A failed transaction gets one retry before the next snapshot. Repeated failures can leave gaps. No heartbeat or downtime records are stored.
 
 `home_state_tag` maps external `(channel, name)` to a stable ID. `home_state` records that ID, the change time in Unix microseconds, and one complete value. Order by `timestamp_us`, then `id`. The first point can predate collection. If a different value would precede or tie the last stored change after restart, use the live snapshot time, no earlier than the last stored time.
 

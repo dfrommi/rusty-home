@@ -2,8 +2,6 @@ mod calc;
 mod items;
 mod persistence;
 
-use anyhow::Context;
-
 pub use calc::{StateCalculationResult, StateSnapshot};
 use infrastructure::{EventEmitter, EventListener};
 pub use items::*;
@@ -12,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use crate::core::time::{DateTime, Duration};
 use crate::core::{timeseries::DataPoint, unit::DegreeCelsius};
 use crate::device_state::DeviceStateClient;
-use crate::home_state::calc::{bootstrap_context, calculate_next_result};
+use crate::home_state::calc::calculate_next_result;
 use crate::trigger::{TriggerClient, TriggerEvent};
 
 #[derive(Clone, Default)]
@@ -38,6 +36,7 @@ pub struct SnapshotUpdated;
 
 pub struct HomeStateModule {
     history: persistence::HomeStateHistory,
+    result: StateCalculationResult,
     duration: Duration,
     device_state: DeviceStateClient,
     trigger_client: TriggerClient,
@@ -63,8 +62,10 @@ impl HomeStateModule {
         changes: EventEmitter<HomeStateValue>,
         temperatures: EventEmitter<(Temperature, DegreeCelsius)>,
     ) -> anyhow::Result<Self> {
+        let (history, result) = persistence::HomeStateHistory::restore(db, DateTime::now() - duration.clone())?;
         Ok(Self {
-            history: persistence::HomeStateHistory::new(db)?,
+            history,
+            result,
             duration,
             device_state,
             trigger_client,
@@ -82,21 +83,8 @@ impl HomeStateModule {
         self.client.clone()
     }
 
-    pub async fn bootstrap(&mut self) -> anyhow::Result<StateCalculationResult> {
-        tracing::info!("Starting bootstrap of home state context");
-        let state_result =
-            bootstrap_context(self.duration.clone(), self.device_state.clone(), self.trigger_client.clone())
-                .await
-                .context("Failed to bootstrap home state context")?;
-
-        tracing::info!("Calculating initial home state context");
-        Ok(self.update_context(state_result))
-    }
-
-    pub async fn run(mut self, mut state_result: StateCalculationResult) {
+    pub async fn run(mut self) {
         use tokio::time::{self, Duration, Instant};
-
-        tracing::info!("Completed bootstrap of home state context");
 
         let scheduled_duration = Duration::from_secs(30);
         let debounce_duration = Duration::from_millis(50);
@@ -117,16 +105,17 @@ impl HomeStateModule {
                 () = &mut debounce_sleeper => {}
             }
 
-            state_result = self.update_context(state_result);
+            self.update_context();
             debounce_sleeper.as_mut().reset(Instant::now() + scheduled_duration);
         }
     }
 
     #[tracing::instrument(skip_all)]
-    fn update_context(&mut self, old_result: StateCalculationResult) -> StateCalculationResult {
+    pub fn update_context(&mut self) {
+        let old_result = std::mem::take(&mut self.result);
         tracing::trace!("Updating home state context");
 
-        // The last bootstrap step has no published snapshot yet.
+        // Compare the first publication with restored values.
         let previous = self
             .client
             .snapshot()
@@ -134,18 +123,16 @@ impl HomeStateModule {
         let duration = self.duration.clone();
         let device_state = self.device_state.clone();
         let trigger_client = self.trigger_client.clone();
-        let new_result = {
+        self.result = {
             let _span = tracing::trace_span!("calculate_next_result", parallel = !DateTime::is_shifted()).entered();
             calculate_next_result(duration, old_result, device_state, trigger_client)
         };
 
-        let snapshot = StateSnapshot::new(&new_result);
+        let snapshot = StateSnapshot::new(&self.result);
         self.emit_events(&snapshot, &previous);
         self.history.record(&snapshot);
 
         tracing::trace!("Completed update of home state context");
-
-        new_result
     }
 
     #[tracing::instrument(skip_all)]
@@ -181,6 +168,7 @@ mod tests {
         t,
         trigger::TriggerModule,
     };
+    use anyhow::Context;
     use infrastructure::{SQLiteDatabase, event_channel};
 
     #[test]

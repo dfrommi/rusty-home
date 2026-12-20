@@ -5,7 +5,11 @@ use infrastructure::SQLiteDatabase;
 use rusqlite::{Connection, params};
 use serde::de::DeserializeSeed;
 
-use crate::home_state::{HomeStateId, HomeStateValue, StateSnapshot};
+use crate::core::{
+    time::DateTime,
+    timeseries::{DataFrame, DataPoint},
+};
+use crate::home_state::{HomeStateId, HomeStateValue, StateCalculationResult, StateSnapshot};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS home_state_tag (
@@ -36,7 +40,8 @@ pub struct HomeStateHistory {
 }
 
 impl HomeStateHistory {
-    pub fn new(db: SQLiteDatabase) -> Result<Self> {
+    pub fn restore(db: SQLiteDatabase, cutoff: DateTime) -> Result<(Self, StateCalculationResult)> {
+        let mut frames = HashMap::new();
         let tags = {
             let mut connection = db.for_writing()?;
             let tx = connection.transaction()?;
@@ -44,13 +49,23 @@ impl HomeStateHistory {
             let mut tags = HashMap::new();
             for id in HomeStateId::variants() {
                 let external = id.ext_id();
-                let tag = load_tag(&tx, id).with_context(|| format!("Loading home state {external}"))?;
-                tags.insert(id, tag);
+                let (tag_id, frame) =
+                    load_tag(&tx, id, cutoff).with_context(|| format!("Loading home state {external}"))?;
+                let latest = frame
+                    .last()
+                    .map(|point| (point.timestamp.unix_micros(), point.value.clone()));
+                if latest.is_some() {
+                    frames.insert(id, frame);
+                }
+                tags.insert(id, Tag { id: tag_id, latest });
             }
             tx.commit()?;
             tags
         };
-        Ok(Self { db, tags, retry: None })
+        Ok((
+            Self { db, tags, retry: None },
+            StateCalculationResult::new(DateTime::now(), frames),
+        ))
     }
 
     #[tracing::instrument(name = "record_home_state", skip_all, fields(retry = self.retry.is_some(), changes = tracing::field::Empty))]
@@ -84,7 +99,7 @@ impl HomeStateHistory {
                 if last_value == &point.value {
                     continue;
                 }
-                // A restart can produce a different bootstrap estimate from before the last live change.
+                // Keep stored changes ordered even if the clock moves backwards.
                 if timestamp <= *last_time {
                     timestamp = snapshot.timestamp().unix_micros().max(*last_time);
                 }
@@ -124,7 +139,7 @@ fn validated_json(id: HomeStateId, value: &HomeStateValue) -> serde_json::Result
     Ok(json)
 }
 
-fn load_tag(connection: &Connection, id: HomeStateId) -> Result<Tag> {
+fn load_tag(connection: &Connection, id: HomeStateId, cutoff: DateTime) -> Result<(i64, DataFrame<HomeStateValue>)> {
     let external = id.ext_id();
     let key = params![external.type_name(), external.variant_name()];
     connection
@@ -133,18 +148,21 @@ fn load_tag(connection: &Connection, id: HomeStateId) -> Result<Tag> {
     let tag_id = connection
         .prepare_cached("SELECT id FROM home_state_tag WHERE channel = ?1 AND name = ?2")?
         .query_row(key, |row| row.get::<_, i64>(0))?;
+    // Include the change active at the cutoff, even for long-lived states.
     let mut select = connection.prepare_cached(
-        "SELECT timestamp_us, value FROM home_state WHERE tag_id = ?1 ORDER BY timestamp_us DESC, id DESC LIMIT 1",
+        "SELECT timestamp_us, value FROM home_state
+         WHERE tag_id = ?1 AND timestamp_us >= COALESCE(
+             (SELECT MAX(timestamp_us) FROM home_state WHERE tag_id = ?1 AND timestamp_us <= ?2), ?2)
+         ORDER BY timestamp_us, id",
     )?;
-    let mut rows = select.query([tag_id])?;
-    let latest = match rows.next()? {
-        Some(row) => Some((
-            row.get(0)?,
-            id.deserialize(&mut serde_json::Deserializer::from_str(row.get_ref(1)?.as_str()?))?,
-        )),
-        None => None,
-    };
-    Ok(Tag { id: tag_id, latest })
+    let mut rows = select.query(params![tag_id, cutoff.unix_micros()])?;
+    let mut points = Vec::new();
+    while let Some(row) = rows.next()? {
+        let timestamp = DateTime::try_from_unix_micros(row.get(0)?).context("Invalid home-state timestamp")?;
+        let value = id.deserialize(&mut serde_json::Deserializer::from_str(row.get_ref(1)?.as_str()?))?;
+        points.push(DataPoint::new(value, timestamp));
+    }
+    Ok((tag_id, DataFrame::new(points)))
 }
 
 #[cfg(test)]

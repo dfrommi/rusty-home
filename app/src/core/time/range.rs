@@ -97,10 +97,6 @@ impl DateTimeRange {
         Self { start, end }
     }
 
-    pub fn step_by(&self, step: Duration) -> DateTimeIterator {
-        DateTimeIterator::new(self, &step)
-    }
-
     pub fn since(start: DateTime) -> Self {
         Self::new(start, t!(now))
     }
@@ -148,62 +144,11 @@ impl DateTimeRange {
     }
 }
 
-pub struct DateTimeIterator {
-    next: DateTime,
-    end: DateTime,
-    step: Duration,
-}
-
-impl DateTimeIterator {
-    pub fn new(range: &DateTimeRange, step: &Duration) -> Self {
-        Self {
-            next: *range.start(),
-            end: *range.end(),
-            step: step.clone(),
-        }
-    }
-}
-
-impl Iterator for DateTimeIterator {
-    type Item = DateTime;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.next > self.end {
-            return None;
-        }
-
-        let current = self.next;
-        let next = current + self.step.clone();
-
-        //iterator should contain the end exactly
-        self.next = if current < self.end && next > self.end {
-            self.end
-        } else {
-            next
-        };
-
-        Some(current)
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::zero_prefixed_literal)]
 mod tests {
     use super::*;
     use crate::t;
-
-    #[test]
-    fn test_step_by() {
-        let range = t!(10:03 - 10:20).active_or_previous_at(t!(10:10).today());
-        let mut iter = range.step_by(Duration::minutes(5));
-
-        assert_eq!(iter.next(), Some(t!(10:03).today()));
-        assert_eq!(iter.next(), Some(t!(10:08).today()));
-        assert_eq!(iter.next(), Some(t!(10:13).today()));
-        assert_eq!(iter.next(), Some(t!(10:18).today()));
-        assert_eq!(iter.next(), Some(t!(10:20).today()));
-        assert_eq!(iter.next(), None);
-    }
 
     #[test]
     fn test_contains_same_day() {

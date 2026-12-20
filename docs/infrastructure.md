@@ -13,7 +13,7 @@ Cross-cutting infrastructure services. Separate crate at `lib/infrastructure/`.
 
 ## In-process events
 
-`app/src/main.rs` creates all [event channels](../lib/infrastructure/src/event.rs) before startup publications. Each `event_channel` connects an `EventEmitter` to one `EventListener` through a bounded Tokio MPSC queue. `try_send` never waits for capacity, including during bootstrap before consumers run. Each receiver sees events in enqueue order. There is no ordering guarantee across channels.
+`app/src/main.rs` creates all [event channels](../lib/infrastructure/src/event.rs) before startup publications. Each `event_channel` connects an `EventEmitter` to one `EventListener` through a bounded Tokio MPSC queue. `try_send` never waits for capacity, including during startup before consumers run. Each receiver sees events in enqueue order. There is no ordering guarantee across channels.
 
 A full queue drops the **incoming** event for that subscriber only. It logs an error and increments the OTLP `event_queue_overflow` counter with the `subscriber` label. The receiver can still consume the backlog and subsequent events. Sending to a closed receiver logs a separate error. After the last publisher drops, the receiver drains queued events before returning `None`.
 

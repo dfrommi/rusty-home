@@ -42,11 +42,11 @@ fn stores_complete_initial_snapshot_and_only_changes_across_restart() -> Result<
         let now = t!(now);
         let changed = t!(1 hours ago);
         let first = snapshot(now, changed, 12.5, 42);
-        let mut history = HomeStateHistory::new(db.clone())?;
+        let (mut history, _) = HomeStateHistory::restore(db.clone(), t!(25 hours ago))?;
         history.record(&first);
         history.record(&first);
         drop(history);
-        let mut history = HomeStateHistory::new(db.clone())?;
+        let (mut history, _) = HomeStateHistory::restore(db.clone(), t!(25 hours ago))?;
         history.record(&snapshot(now, now, 12.5, 42));
         history.record(&snapshot(now, t!(2 hours ago), 12.5, 43));
         let reader = db.for_reading()?;
@@ -80,7 +80,7 @@ fn stores_complete_initial_snapshot_and_only_changes_across_restart() -> Result<
 #[test]
 fn failed_batch_rolls_back_and_retries_before_next_change() -> Result<()> {
     with_database(|db| {
-        let mut history = HomeStateHistory::new(db.clone())?;
+        let (mut history, _) = HomeStateHistory::restore(db.clone(), t!(25 hours ago))?;
         db.for_writing()?.execute_batch(
             "CREATE TRIGGER fail_second BEFORE INSERT ON home_state
             WHEN EXISTS (SELECT 1 FROM home_state) BEGIN SELECT RAISE(ABORT, 'test'); END;",
@@ -172,7 +172,7 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
 fn invalid_temperature_does_not_block_heating_changes_or_restart() -> Result<()> {
     with_database(|db| {
         let now = t!(now);
-        let mut history = HomeStateHistory::new(db.clone())?;
+        let (mut history, _) = HomeStateHistory::restore(db.clone(), t!(25 hours ago))?;
         history.record(&snapshot(now, now, 12.5, 42));
         history.record(&snapshot(now, now, f64::NAN, 43));
         let saved: i64 = db.for_reading()?.query_row(
@@ -182,7 +182,39 @@ fn invalid_temperature_does_not_block_heating_changes_or_restart() -> Result<()>
         )?;
         assert_eq!(saved, 1);
         drop(history);
-        HomeStateHistory::new(db)?;
+        HomeStateHistory::restore(db, t!(25 hours ago))?;
+        Ok(())
+    })
+}
+
+#[test]
+fn restores_active_point_and_ordered_changes_with_last_write_winning_ties() -> Result<()> {
+    with_database(|db| {
+        let cutoff = t!(25 hours ago);
+        let (mut history, empty) = HomeStateHistory::restore(db.clone(), cutoff)?;
+        let id = Temperature::Outside.into();
+        assert!(empty.get_latest(id).is_none());
+        let old = t!(30 hours ago);
+        let active = t!(26 hours ago);
+        let recent = t!(1 hours ago);
+        for (time, value) in [(old, 1.), (active, 2.), (recent, 3.), (recent, 4.)] {
+            history.record(&snapshot(time, time, value, 42));
+        }
+        drop(history);
+        let (_, restored) = HomeStateHistory::restore(db, cutoff)?;
+        let frame = restored.data_frame(id, old).unwrap();
+        assert_eq!(
+            frame
+                .iter()
+                .map(|p| (p.timestamp.unix_micros(), p.value.clone()))
+                .collect::<Vec<_>>(),
+            [(active, 2.), (recent, 4.)].map(|(time, v)| (
+                time.unix_micros(),
+                HomeStateValue::Temperature(Temperature::Outside, DegreeCelsius(v))
+            ))
+        );
+        let mode = TargetHeatingMode::HeatingZone(HeatingZone::Bedroom).into();
+        assert_eq!(restored.get_latest(mode).unwrap().timestamp.unix_micros(), old.unix_micros());
         Ok(())
     })
 }

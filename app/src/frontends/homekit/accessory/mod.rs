@@ -1,5 +1,7 @@
 use crate::core::domain::RoomWithWindow;
-use crate::home_state::{EnergySaving, FanActivity, HomeStateValue, Opened, RelativeHumidity, Temperature};
+use crate::home_state::{
+    EnergySaving, FanActivity, HomeStateId, HomeStateValue, Opened, RelativeHumidity, StateSnapshot, Temperature,
+};
 use crate::trigger::{Door, HeatingRequest, UserTrigger, UserTriggerTarget};
 use crate::{
     command::PowerToggle,
@@ -96,6 +98,14 @@ impl HomekitRegistry {
             .collect()
     }
 
+    pub fn export_snapshot(&mut self, snapshot: &StateSnapshot) -> Vec<HomekitEvent> {
+        HomeStateId::variants()
+            .into_iter()
+            .filter_map(|id| snapshot.get(id))
+            .flat_map(|point| self.export_state(&point.value))
+            .collect()
+    }
+
     pub fn export_state(&mut self, state: &HomeStateValue) -> Vec<HomekitEvent> {
         self.accessories
             .iter_mut()
@@ -186,4 +196,41 @@ fn config() -> Vec<Box<dyn Accessory>> {
         Box::new(Fan::new("Entfeuchter Bad", FanActivity::BedroomDehumidifier)),
         Box::new(Fan::new("Luftreiniger Wohnzimmer", FanActivity::LivingRoomAirPurifier)),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        core::{
+            timeseries::{DataFrame, DataPoint},
+            unit::DegreeCelsius,
+        },
+        frontends::homekit::HomekitCharacteristic,
+        home_state::StateCalculationResult,
+        t,
+    };
+
+    #[test]
+    fn refresh_repeats_unchanged_sensor_values_without_replaying_momentary_controls() {
+        let id = Temperature::Room(Room::LivingRoom);
+        let value = HomeStateValue::Temperature(id, DegreeCelsius(21.5));
+        let frame = DataFrame::new([DataPoint::new(value, t!(1 hours ago))]);
+        let snapshot = StateSnapshot::new(StateCalculationResult::new(t!(now), [(id.into(), frame)].into()));
+        let mut registry = HomekitRegistry::default();
+        // The door has a one-time pending reset on startup.
+        registry.export_snapshot(&snapshot);
+        let refresh = registry.export_snapshot(&snapshot);
+        assert!(
+            refresh
+                .iter()
+                .any(|e| e.target.characteristic == HomekitCharacteristic::CurrentTemperature
+                    && e.value == serde_json::json!(21.5))
+        );
+        assert!(
+            !refresh
+                .iter()
+                .any(|e| matches!(e.target.name.as_str(), "Haustür" | "Heizung aus" | "Heizung Auto"))
+        );
+    }
 }

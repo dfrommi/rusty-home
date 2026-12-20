@@ -15,7 +15,7 @@ use crate::{
     },
     trigger::TriggerModule,
 };
-use infrastructure::{EventBus, SQLiteDatabase};
+use infrastructure::{SQLiteDatabase, event_channel};
 
 fn clients(db: SQLiteDatabase) -> anyhow::Result<(DeviceStateClient, TriggerClient)> {
     let devices = DeviceStateClient::new(
@@ -24,9 +24,10 @@ fn clients(db: SQLiteDatabase) -> anyhow::Result<(DeviceStateClient, TriggerClie
             default_offline_after: t!(1 hours),
             overrides: vec![],
         },
-        &EventBus::new(1),
+        event_channel(1, "changes").0,
+        event_channel(1, "updates").0,
     )?;
-    Ok((devices, TriggerModule::new(db)?.client()))
+    Ok((devices, TriggerModule::new(db, event_channel(1, "triggers").0)?.client()))
 }
 
 struct TestFile(std::path::PathBuf);

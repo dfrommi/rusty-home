@@ -1,4 +1,4 @@
-use tokio::sync::mpsc;
+use infrastructure::EventListener;
 
 use crate::{
     acl::thermostat::ThermostatReport,
@@ -16,12 +16,12 @@ use crate::{
 const AVAILABILITY_SOURCE: &str = "Z2M";
 
 pub struct ThermostatIncomingDataSource {
-    reports: mpsc::Receiver<ThermostatReport>,
+    reports: EventListener<ThermostatReport>,
     device_ids: Vec<String>,
 }
 
 impl ThermostatIncomingDataSource {
-    pub fn new(reports: mpsc::Receiver<ThermostatReport>, device_ids: Vec<String>) -> Self {
+    pub fn new(reports: EventListener<ThermostatReport>, device_ids: Vec<String>) -> Self {
         Self { reports, device_ids }
     }
 }

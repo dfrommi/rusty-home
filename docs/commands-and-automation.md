@@ -29,6 +29,8 @@ Source: `app/src/command/service.rs`, `app/src/command/adapter/persistence.rs`, 
 
 ## Resource plans and rule results
 
+On a snapshot notification or a 30-second tick, automation drains the pending notifications and reads one latest snapshot from `HomeStateClient`. This also works if a newer notification was dropped on overflow. It does not replay intermediate snapshots or missed ticks. A plan runs to completion before another starts.
+
 `resource_plans()` in `app/src/automation/resource_plan.rs` associates each `CommandTarget` with a priority-ordered list of `HomeAction` rules. Confirm the target, insertion position, and interaction with user overrides and blocking rules before changing priority.
 
 Rules return `Skip`, `Execute(command)`, `ExecuteTrigger(command, trigger_id)`, or `ExecuteDefault`. An explicit command wins even if execution is later deduplicated. `ExecuteDefault` wins if the target provides a default command; otherwise evaluation continues. An evaluation error stops that resource plan. Each command-producing result produces one command, not a vector.

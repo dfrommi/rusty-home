@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use crate::client::Z2mClient;
 use anyhow::Context;
-use tokio::sync::{Mutex, RwLock, mpsc};
+use infrastructure::EventEmitter;
+use tokio::sync::{Mutex, RwLock};
 
 use crate::core::{domain::Radiator, unit::DegreeCelsius};
 
@@ -15,11 +16,11 @@ pub struct ThermostatService {
     z2m: Z2mClient,
     states: RwLock<HashMap<Radiator, ThermostatReport>>,
     operation_locks: HashMap<Radiator, Mutex<()>>,
-    report_sender: mpsc::Sender<ThermostatReport>,
+    report_sender: EventEmitter<ThermostatReport>,
 }
 
 impl ThermostatService {
-    pub fn new(z2m: Z2mClient, report_sender: mpsc::Sender<ThermostatReport>) -> Self {
+    pub fn new(z2m: Z2mClient, report_sender: EventEmitter<ThermostatReport>) -> Self {
         Self {
             z2m,
             states: RwLock::new(HashMap::new()),
@@ -31,12 +32,9 @@ impl ThermostatService {
         }
     }
 
-    pub async fn handle_report(&self, report: ThermostatReport) -> anyhow::Result<()> {
+    pub async fn handle_report(&self, report: ThermostatReport) {
         self.states.write().await.insert(report.radiator, report.clone());
-        self.report_sender
-            .send_timeout(report, tokio::time::Duration::from_secs(5))
-            .await
-            .context("Failed to deliver thermostat report")
+        self.report_sender.send(report);
     }
 
     pub async fn current_state(&self, radiator: Radiator) -> Option<ThermostatReport> {
@@ -149,18 +147,18 @@ mod tests {
     async fn dispatch_reports_a_late_confirmation_instead_of_a_write() -> anyhow::Result<()> {
         // Leave the client disconnected so writes only enter its offline queue.
         let mqtt = infrastructure::Mqtt::new("thermostat-test").await;
-        let (tx, _rx) = mpsc::channel(3);
-        let service = ThermostatService::new(Z2mClient::new(&mqtt, "test"), tx);
+        let (reports, _rx) = infrastructure::event_channel(1, "test");
+        let service = ThermostatService::new(Z2mClient::new(&mqtt, "test"), reports);
         let radiator = Radiator::Kitchen;
         let target = heat_target();
-        service.handle_report(report(Some("idle"), 19.5)).await?;
+        service.handle_report(report(Some("idle"), 19.5)).await;
         assert!(!service.is_reflected(radiator, &target).await?);
-        service.handle_report(report(Some("heat"), 19.5)).await?;
+        service.handle_report(report(Some("heat"), 19.5)).await;
         assert_eq!(
             service.set_target(radiator, target.clone()).await?,
             ThermostatUpdate::AlreadyReflected
         );
-        service.handle_report(report(Some("idle"), 19.5)).await?;
+        service.handle_report(report(Some("idle"), 19.5)).await;
         assert_eq!(service.set_target(radiator, target).await?, ThermostatUpdate::Sent);
         Ok(())
     }

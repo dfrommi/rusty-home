@@ -8,7 +8,7 @@ use crate::client::{HomeAssistantClient, LgTvClient, TasmotaClient, Z2mClient};
 use anyhow::Context;
 pub use availability::*;
 pub use domain::*;
-use infrastructure::{EventBus, EventListener, SQLiteDatabase};
+use infrastructure::{EventEmitter, EventListener, SQLiteDatabase};
 
 use std::{
     collections::{HashMap, HashSet},
@@ -38,12 +38,6 @@ use crate::{
     frontends::energy_meter::EnergyReading,
 };
 
-#[derive(Debug, Clone)]
-pub enum DeviceStateEvent {
-    Updated(DataPoint<DeviceStateValue>),
-    Changed(#[allow(dead_code)] DataPoint<DeviceStateValue>),
-}
-
 #[derive(Clone)]
 pub struct DeviceStateClient {
     service: Arc<DeviceStateService>,
@@ -52,7 +46,6 @@ pub struct DeviceStateClient {
 
 pub struct DeviceStateModule {
     client: DeviceStateClient,
-    event_bus: EventBus<DeviceStateEvent>,
     tasmota_ds: TasmotaIncomingDataSource,
     z2m_ds: Z2mIncomingDataSource,
     thermostat_ds: ThermostatIncomingDataSource,
@@ -72,8 +65,10 @@ impl DeviceStateModule {
         tado: &crate::settings::TadoSettings,
         availability_config: DeviceAvailabilityConfig,
         sqlite_database: SQLiteDatabase,
-        thermostat_reports: tokio::sync::mpsc::Receiver<crate::acl::thermostat::ThermostatReport>,
+        thermostat_reports: EventListener<crate::acl::thermostat::ThermostatReport>,
         thermostat_device_ids: Vec<String>,
+        changes: EventEmitter<()>,
+        updates: EventEmitter<DataPoint<DeviceStateValue>>,
     ) -> anyhow::Result<Self> {
         let tasmota_ds = TasmotaIncomingDataSource::new(tasmota).await?;
         let z2m_ds = Z2mIncomingDataSource::new(z2m).await?;
@@ -83,12 +78,9 @@ impl DeviceStateModule {
         let energy_meter_ds = EnergyMeterIncomingDataSource::new(energy_reading_rx);
         let tado_ds = TadoIncomingDataSource::new(tado).context("Error creating Tado adapter")?;
 
-        let event_bus = EventBus::new(128);
-
-        let client = DeviceStateClient::new(sqlite_database, availability_config, &event_bus)?;
+        let client = DeviceStateClient::new(sqlite_database, availability_config, changes, updates)?;
         Ok(DeviceStateModule {
             client,
-            event_bus,
             tasmota_ds,
             z2m_ds,
             thermostat_ds,
@@ -101,10 +93,6 @@ impl DeviceStateModule {
 
     pub fn client(&self) -> DeviceStateClient {
         self.client.clone()
-    }
-
-    pub fn subscribe(&self) -> EventListener<DeviceStateEvent> {
-        self.event_bus.subscribe()
     }
 
     pub fn initialize_availability(&self) -> anyhow::Result<()> {
@@ -120,24 +108,28 @@ impl DeviceStateModule {
         self.client.availability_service.initialize(items)
     }
 
-    pub async fn run(mut self) {
-        loop {
-            let (source, updates) = tokio::select! {
-                updates = self.tasmota_ds.recv_multi() => ("Tasmota", updates),
-                updates = self.z2m_ds.recv_multi() => ("Z2M", updates),
-                updates = self.thermostat_ds.recv_multi() => ("Thermostat", updates),
-                updates = self.ha_ds.recv_multi() => ("HomeAssistant", updates),
-                updates = self.lgtv_ds.recv_multi() => ("LGTV", updates),
-                updates = self.energy_meter_ds.recv_multi() => ("EnergyMeter", updates),
-                updates = self.tado_ds.recv_multi() => ("Tado", updates),
-            };
+    pub async fn run(self) {
+        // Race source lifetimes, not batches. Cancelling a receive between HTTP
+        // requests can discard data that the adapter has already collected.
+        let source = tokio::select! {
+            () = self.client.run_source(self.tasmota_ds) => "Tasmota",
+            () = self.client.run_source(self.z2m_ds) => "Z2M",
+            () = self.client.run_source(self.thermostat_ds) => "Thermostat",
+            () = self.client.run_source(self.ha_ds) => "HomeAssistant",
+            () = self.client.run_source(self.lgtv_ds) => "LGTV",
+            () = self.client.run_source(self.energy_meter_ds) => "EnergyMeter",
+            () = self.client.run_source(self.tado_ds) => "Tado",
+        };
+        tracing::error!("Device state data source {} closed; stopping device state module", source);
+    }
+}
 
-            let Some(updates) = updates else {
-                tracing::error!("Device state data source {} closed; stopping device state module", source);
-                return;
-            };
-
+impl DeviceStateClient {
+    async fn run_source(&self, mut source: impl IncomingDataSource) {
+        while let Some(updates) = source.recv_multi().await {
             self.process_incoming_data(updates);
+            // Buffered batches (e.g. Home Assistant startup) may never await I/O.
+            tokio::task::yield_now().await;
         }
     }
 
@@ -145,25 +137,24 @@ impl DeviceStateModule {
         for update in updates {
             match update {
                 adapter::IncomingData::StateValue(data_point) => {
-                    if let Err(error) = self.client.service.handle_state_update(data_point) {
+                    if let Err(error) = self.service.handle_state_update(data_point) {
                         tracing::error!("Error saving device state update: {error:#}");
                     }
                 }
                 adapter::IncomingData::ItemAvailability(device_availability) => {
-                    if let Err(error) = self.client.availability_service.handle_update(device_availability) {
+                    if let Err(error) = self.availability_service.handle_update(device_availability) {
                         tracing::error!("Error saving device availability update: {error:#}");
                     }
                 }
             }
         }
     }
-}
 
-impl DeviceStateClient {
     pub fn new(
         sqlite_database: SQLiteDatabase,
         availability_config: DeviceAvailabilityConfig,
-        event_bus: &EventBus<DeviceStateEvent>,
+        changes: EventEmitter<()>,
+        updates: EventEmitter<DataPoint<DeviceStateValue>>,
     ) -> anyhow::Result<Self> {
         let (sqlite_availability_repo, sqlite_state_repo) = {
             let connection = sqlite_database.for_writing()?;
@@ -174,7 +165,7 @@ impl DeviceStateClient {
         };
         let availability_service =
             DeviceAvailabilityService::new(sqlite_availability_repo, sqlite_database.clone(), availability_config);
-        let service = DeviceStateService::new(sqlite_state_repo, sqlite_database, event_bus.emitter());
+        let service = DeviceStateService::new(sqlite_state_repo, sqlite_database, changes, updates);
         Ok(Self {
             service: Arc::new(service),
             availability_service: Arc::new(availability_service),
@@ -202,3 +193,6 @@ impl DeviceStateClient {
         self.availability_service.get_item_availabilities()
     }
 }
+
+#[cfg(test)]
+mod ingestion_tests;

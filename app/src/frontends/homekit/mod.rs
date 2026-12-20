@@ -11,7 +11,11 @@ use self::{
     hap::{HomekitCharacteristic, HomekitService},
     runtime::HomekitRunner,
 };
-use crate::{Infrastructure, home_state::HomeStateEvent, trigger::TriggerClient};
+use crate::{
+    Infrastructure,
+    home_state::{HomeStateClient, HomeStateValue},
+    trigger::TriggerClient,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HomekitTarget {
@@ -67,7 +71,8 @@ impl Homekit {
         &self,
         infrastructure: &Infrastructure,
         trigger_client: TriggerClient,
-        state_change_rx: EventListener<HomeStateEvent>,
+        state_change_rx: EventListener<HomeStateValue>,
+        home_state: HomeStateClient,
     ) -> HomekitRunner {
         let mqtt_receiver = infrastructure
             .mqtt_client
@@ -78,6 +83,7 @@ impl Homekit {
         HomekitRunner::new(
             HomekitRegistry::default(),
             state_change_rx,
+            home_state,
             infrastructure.mqtt_client.sender(&self.base_topic),
             mqtt_receiver,
             trigger_client,

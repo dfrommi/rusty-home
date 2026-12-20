@@ -134,8 +134,8 @@ mod tests {
     async fn trigger_is_saved_and_lifecycle_uses_sqlite_ids() -> anyhow::Result<()> {
         let file = TestFile::new()?;
         let db = SQLiteDatabase::open(&file.0)?;
-        let module = TriggerModule::new(db.clone())?;
-        let mut events = module.subscribe();
+        let (tx, mut events) = infrastructure::event_channel(8, "test");
+        let module = TriggerModule::new(db.clone(), tx)?;
         let service = &module.service;
         let now = DateTime::from_static_iso("2026-03-10T12:00:00.123456Z");
         let start = now + t!(1 minutes);
@@ -194,7 +194,8 @@ mod tests {
     async fn latest_trigger_is_targeted_all_time_and_as_of_the_requested_time() -> anyhow::Result<()> {
         let file = TestFile::new()?;
         let db = SQLiteDatabase::open(&file.0)?;
-        let module = TriggerModule::new(db.clone())?;
+        let (tx, _events) = infrastructure::event_channel(8, "test");
+        let module = TriggerModule::new(db.clone(), tx)?;
         let client = module.client();
         let now = DateTime::from_static_iso("2026-03-10T12:00:00Z");
         let active_from = now + t!(1 minutes);
@@ -271,8 +272,8 @@ mod tests {
     async fn failed_sqlite_insert_does_not_make_trigger_visible_or_emit_event() -> anyhow::Result<()> {
         let file = TestFile::new()?;
         let db = SQLiteDatabase::open(&file.0)?;
-        let module = TriggerModule::new(db.clone())?;
-        let mut events = module.subscribe();
+        let (tx, mut events) = infrastructure::event_channel(8, "test");
+        let module = TriggerModule::new(db.clone(), tx)?;
         let service = &module.service;
         let trigger = UserTrigger::DevicePower {
             device: OnOffDevice::InfraredHeater,
@@ -301,7 +302,8 @@ mod tests {
     async fn latest_trigger_list_filters_future_and_invalid_rows() -> anyhow::Result<()> {
         let file = TestFile::new()?;
         let db = SQLiteDatabase::open(&file.0)?;
-        let module = TriggerModule::new(db.clone())?;
+        let (tx, _events) = infrastructure::event_channel(8, "test");
+        let module = TriggerModule::new(db.clone(), tx)?;
         let service = &module.service;
         let now = DateTime::from_static_iso("2026-03-10T12:00:00Z");
         let start = now - t!(30 minutes);

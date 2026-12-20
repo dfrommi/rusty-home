@@ -9,24 +9,24 @@ use domain::Metric;
 use infrastructure::EventListener;
 
 use crate::{
-    core::time::DateTime,
-    device_state::{DeviceStateClient, DeviceStateEvent},
-    home_state::HomeStateEvent,
+    core::{time::DateTime, timeseries::DataPoint},
+    device_state::{DeviceStateClient, DeviceStateValue},
+    home_state::HomeStateValue,
     t,
 };
 
 pub struct ObservabilityModule {
     repo: VictoriaRepository,
-    device_state_events: EventListener<DeviceStateEvent>,
-    home_state_events: EventListener<HomeStateEvent>,
+    device_state_events: EventListener<DataPoint<DeviceStateValue>>,
+    home_state_events: EventListener<DataPoint<HomeStateValue>>,
     device_state_client: DeviceStateClient,
 }
 
 impl ObservabilityModule {
     pub fn new(
         victoria_url: String,
-        device_state_events: EventListener<DeviceStateEvent>,
-        home_state_events: EventListener<HomeStateEvent>,
+        device_state_events: EventListener<DataPoint<DeviceStateValue>>,
+        home_state_events: EventListener<DataPoint<HomeStateValue>>,
         device_state_client: DeviceStateClient,
     ) -> Self {
         Self {
@@ -48,17 +48,17 @@ impl ObservabilityModule {
         loop {
             let metrics = tokio::select! {
                 event = self.device_state_events.recv() => match event {
-                    Some(DeviceStateEvent::Updated(dp)) => device_metrics::to_metrics(dp),
-                    _ => vec![],
+                    Some(dp) => device_metrics::to_metrics(dp),
+                    None => return,
                 },
                 _ = device_state_timer.tick() => self.collect_device_metrics(),
                 event = self.home_state_events.recv() => match event {
-                    Some(HomeStateEvent::Updated(dp)) => home_metrics::to_metrics(dp),
-                    _ => vec![],
+                    Some(dp) => home_metrics::to_metrics(dp),
+                    None => return,
                 },
                 _ = availability_timer.tick() => self.collect_availability_metrics(),
             };
-            batch.append(metrics);
+            batch.append(metrics, &self.repo).await;
             batch.flush_if_due(&self.repo).await;
         }
     }
@@ -99,11 +99,14 @@ impl MetricBatch {
         }
     }
 
-    fn append(&mut self, metrics: Vec<Metric>) {
+    async fn append(&mut self, metrics: Vec<Metric>, repo: &VictoriaRepository) {
         for mut metric in metrics {
             // Export the sampling time, not the last state change.
             metric.timestamp = t!(now);
             self.metrics.push(metric);
+            if self.metrics.len() == Self::MAX_BATCH {
+                self.flush_if_due(repo).await;
+            }
         }
     }
 
@@ -112,10 +115,10 @@ impl MetricBatch {
             return;
         }
         if let Err(e) = repo.push(&self.metrics).await {
-            tracing::error!("Error pushing metrics to VictoriaMetrics: {:?}", e);
-            return; // Keep the batch for the next attempt.
+            tracing::error!(count = self.metrics.len(), "Discarding failed VictoriaMetrics batch: {e:#}");
+        } else {
+            tracing::info!("Flushed {} metrics to VictoriaMetrics", self.metrics.len());
         }
-        tracing::info!("Flushed {} metrics to VictoriaMetrics", self.metrics.len());
         self.metrics.clear();
         self.last_flush = t!(now);
     }
@@ -139,7 +142,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn elapsed_flush_retries_the_original_sample_after_failure() {
+    async fn elapsed_flush_discards_failed_samples_and_recovers() {
         let mut server = Server::new_async().await;
         let repo = VictoriaRepository::new(server.url());
         let now = DateTime::from_static_iso("2026-01-01T12:00:00Z");
@@ -154,7 +157,7 @@ mod tests {
         let mut batch = now
             .eval_timeshifted(async {
                 let mut batch = MetricBatch::new();
-                batch.append(vec![sample()]);
+                batch.append(vec![sample()], &repo).await;
                 batch
             })
             .await;
@@ -163,16 +166,18 @@ mod tests {
         (now + t!(15 seconds)).eval_timeshifted(batch.flush_if_due(&repo)).await;
         failed.assert_async().await;
         failed.remove_async().await;
-        let retry = server
+        let next = now + t!(16 seconds);
+        let body = format!("sample 42 {}\n", next.unix_millis());
+        let recovered = server
             .mock("POST", "/api/v1/import/prometheus")
             .match_body(body.as_str())
             .expect(1)
             .with_status(204)
             .create_async()
             .await;
-        (now + t!(16 seconds)).eval_timeshifted(batch.flush_if_due(&repo)).await;
-        (now + t!(17 seconds)).eval_timeshifted(batch.flush_if_due(&repo)).await;
-        retry.assert_async().await;
+        next.eval_timeshifted(batch.append(vec![sample()], &repo)).await;
+        (now + t!(31 seconds)).eval_timeshifted(batch.flush_if_due(&repo)).await;
+        recovered.assert_async().await;
     }
 
     #[tokio::test]
@@ -190,15 +195,15 @@ mod tests {
         let export = server
             .mock("POST", "/api/v1/import/prometheus")
             .match_body(line.repeat(500).as_str())
-            .expect(1)
+            .expect(2)
             .with_status(204)
             .create_async()
             .await;
         now.eval_timeshifted(async {
             let mut batch = MetricBatch::new();
-            batch.append(vec![sample(); 499]);
+            batch.append(vec![sample(); 499], &repo).await;
             batch.flush_if_due(&repo).await;
-            batch.append(vec![sample()]);
+            batch.append(vec![sample(); 501], &repo).await;
             batch.flush_if_due(&repo).await;
         })
         .await;

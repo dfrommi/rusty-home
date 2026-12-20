@@ -31,7 +31,10 @@ impl HttpClientConfig {
             }
         }
 
-        let client = reqwest::Client::builder().default_headers(headers).build()?;
+        let client = reqwest::Client::builder()
+            .default_headers(headers)
+            .timeout(std::time::Duration::from_secs(10))
+            .build()?;
 
         Ok(reqwest_middleware::ClientBuilder::new(client)
             .with(TracingMiddleware::default())

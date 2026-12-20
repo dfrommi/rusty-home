@@ -16,8 +16,8 @@ rusty-home ──OTLP/gRPC──▶ otel-collector ──▶ Grafana Cloud ─�
                                 │                            grafanacloud-prom
                                 └── docker_stats receiver ▶ container_* metrics
 
-DeviceStateEvent ──▶ device_metrics::to_metrics ──▶ VictoriaRepository ──POST──▶ VictoriaMetrics (5y)
-HomeStateEvent   ──▶ home_metrics::to_metrics   ──▶ VictoriaRepository ──POST──▶   "prometheus" container
+Device updates   ──▶ device_metrics::to_metrics ──▶ VictoriaRepository ──POST──▶ VictoriaMetrics (5y)
+Home updates     ──▶ home_metrics::to_metrics   ──▶ VictoriaRepository ──POST──▶   "prometheus" container
                                                                                    bf2qorruxhon4d
 
 zigbee2mqtt ──Docker Loki driver──▶ grafanacloud-logs (direct, with custom label pipeline)
@@ -81,7 +81,7 @@ Home-state metric names use the state type name. Common labels follow the device
 
 ### Buffering
 
-`MetricBatch` in `app/src/observability/mod.rs` flushes when the buffer reaches 500 metrics. A failed push keeps the batch for retry on the next wake-up. It checks for a 15-second elapsed flush after a selected event or poll wakes the loop; there is no dedicated 15-second timer, so buffered metrics can wait until the next event or poll. Device-state polls run every 30 seconds and availability polls every 60 seconds. Timestamps are normalized to `now` when buffered rather than preserving the incoming state timestamp.
+`MetricBatch` in `app/src/observability/mod.rs` sends at most 500 metrics per request, splitting larger inputs. Failed batches are logged and discarded, not accumulated for retry. The two input queues are bounded independently; see [infrastructure](infrastructure.md) for overflow reporting. It checks for a 15-second elapsed flush after a selected event or poll wakes the loop; there is no dedicated 15-second timer, so buffered metrics can wait until the next event or poll. Device-state polls run every 30 seconds and availability polls every 60 seconds. Timestamps are normalized to `now` when buffered rather than preserving the incoming state timestamp.
 
 ### Infra metrics (`grafanacloud-prom`)
 

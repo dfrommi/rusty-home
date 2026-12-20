@@ -68,16 +68,15 @@ impl From<&EnergyReading> for DeviceStateValue {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-    use infrastructure::EventBus;
+    use infrastructure::event_channel;
 
     #[tokio::test]
     async fn cumulative_reading_is_mapped_without_changing_its_value_or_timestamp() {
-        let bus = EventBus::new(8);
-        let mut ds = EnergyMeterIncomingDataSource::new(bus.subscribe());
+        let (tx, rx) = event_channel(8, "test");
+        let mut ds = EnergyMeterIncomingDataSource::new(rx);
         let timestamp = DateTime::from_static_iso("2025-01-01T12:00:00Z");
 
-        bus.emitter()
-            .send(DataPoint::new(EnergyReading::Heating(Radiator::Bedroom, 312.5), timestamp));
+        tx.send(DataPoint::new(EnergyReading::Heating(Radiator::Bedroom, 312.5), timestamp));
 
         let updates = ds.recv_multi().await.expect("energy meter source closed");
 

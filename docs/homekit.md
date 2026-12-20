@@ -19,6 +19,8 @@ HAP service and characteristic enums live in `app/src/frontends/homekit/hap.rs`.
 
 External references: [homebridge-mqtt](https://github.com/cflurin/homebridge-mqtt), [HAP service definitions](https://github.com/homebridge/HAP-NodeJS/blob/latest/src/lib/definitions/ServiceDefinitions.ts), [HAP characteristic definitions](https://github.com/homebridge/HAP-NodeJS/blob/latest/src/lib/definitions/CharacteristicDefinitions.ts).
 
+After registration and every 15 minutes, the runner exports the latest snapshot through the same state mappings as individual home-state changes. This repairs stale characteristics without replaying commands. Momentary switches have no persistent state to synchronize; pending resets remain separate.
+
 ## Accessory behavior
 
 An accessory implements `get_all_targets` and can override `export_state`, `export_pending_events`, and `process_triggers`. The latter returns `Vec<HomekitCommand>`, not raw `UserTrigger` values. It can return no command, one command, or multiple ordinary commands for a HomeKit write.

@@ -10,7 +10,7 @@ use crate::{
         timeseries::{DataFrame, DataPoint},
     },
     device_state::{
-        DeviceStateEvent, DeviceStateId, DeviceStateValue,
+        DeviceStateId, DeviceStateValue,
         adapter::db::{SQLiteDeviceStateRepository, SaveOutcome},
     },
 };
@@ -20,7 +20,8 @@ type LatestValues = Cache<DeviceStateId, Option<DataPoint<DeviceStateValue>>>;
 pub struct DeviceStateService {
     sqlite_repo: SQLiteDeviceStateRepository,
     sqlite_db: SQLiteDatabase,
-    event_tx: EventEmitter<DeviceStateEvent>,
+    updates: EventEmitter<DataPoint<DeviceStateValue>>,
+    changes: EventEmitter<()>,
     latest_values: LatestValues,
 }
 
@@ -28,12 +29,14 @@ impl DeviceStateService {
     pub fn new(
         sqlite_repo: SQLiteDeviceStateRepository,
         sqlite_db: SQLiteDatabase,
-        event_tx: EventEmitter<DeviceStateEvent>,
+        changes: EventEmitter<()>,
+        updates: EventEmitter<DataPoint<DeviceStateValue>>,
     ) -> Self {
         Self {
             sqlite_repo,
             sqlite_db,
-            event_tx,
+            updates,
+            changes,
             latest_values: Cache::builder().max_capacity(100_000).build(),
         }
     }
@@ -93,7 +96,7 @@ impl DeviceStateService {
         }
 
         tracing::info!("Device state update received ({:?}): {:?}", outcome, &dp.value);
-        self.event_tx.send(DeviceStateEvent::Updated(dp.clone()));
+        self.updates.send(dp.clone());
 
         if outcome == SaveOutcome::Inserted {
             tracing::info!(
@@ -107,7 +110,7 @@ impl DeviceStateService {
             );
 
             // Only for new values, to preserve the time when the value became active.
-            self.event_tx.send(DeviceStateEvent::Changed(dp));
+            self.changes.send(());
         }
         Ok(())
     }
@@ -205,7 +208,7 @@ mod tests {
         time::Duration,
     };
 
-    use infrastructure::{EventBus, SQLiteDatabase};
+    use infrastructure::SQLiteDatabase;
 
     use super::*;
     use crate::{
@@ -299,9 +302,9 @@ mod tests {
             let connection = database.for_writing()?;
             SQLiteDeviceStateRepository::new(&connection)?
         };
-        let bus = EventBus::new(8);
-        let mut events = bus.subscribe();
-        let service = DeviceStateService::new(repository, database.clone(), bus.emitter());
+        let (updates_tx, mut events) = infrastructure::event_channel(8, "updates");
+        let (changes_tx, changes) = infrastructure::event_channel(8, "changes");
+        let service = DeviceStateService::new(repository, database.clone(), changes_tx, updates_tx);
         database.for_writing()?.execute_batch(
             "CREATE TRIGGER reject_insert BEFORE INSERT ON device_state BEGIN SELECT RAISE(ABORT, 'test'); END;",
         )?;
@@ -311,6 +314,7 @@ mod tests {
             DateTime::now(),
         );
         assert!(service.handle_state_update(update).is_err());
+        assert!(changes.is_empty());
         assert!(
             service
                 .get_latest_for_device(&DeviceStateId::Temperature(Temperature::LivingRoom))?

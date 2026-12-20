@@ -10,7 +10,7 @@ use crate::{
     trigger::{adapter::db_sqlite::SQLiteTriggerRepository, service::TriggerService},
 };
 pub use domain::*;
-use infrastructure::{EventBus, EventListener, SQLiteDatabase};
+use infrastructure::{EventEmitter, SQLiteDatabase};
 
 #[derive(Debug, Clone)]
 pub enum TriggerEvent {
@@ -56,7 +56,6 @@ impl UserTriggerExecution {
 
 pub struct TriggerModule {
     service: Arc<TriggerService>,
-    event_bus: EventBus<TriggerEvent>,
 }
 
 #[derive(Clone)]
@@ -91,23 +90,18 @@ impl TriggerClient {
 }
 
 impl TriggerModule {
-    pub fn new(sqlite_db: SQLiteDatabase) -> anyhow::Result<Self> {
+    pub fn new(sqlite_db: SQLiteDatabase, events: EventEmitter<TriggerEvent>) -> anyhow::Result<Self> {
         let sqlite_repo = {
             let connection = sqlite_db.for_writing()?;
             SQLiteTriggerRepository::new(&connection)?
         };
-        let event_bus = EventBus::new(64);
-        let service = Arc::new(TriggerService::new(sqlite_repo, sqlite_db, event_bus.emitter()));
-        Ok(Self { service, event_bus })
+        let service = Arc::new(TriggerService::new(sqlite_repo, sqlite_db, events));
+        Ok(Self { service })
     }
 
     pub fn client(&self) -> TriggerClient {
         TriggerClient {
             service: self.service.clone(),
         }
-    }
-
-    pub fn subscribe(&self) -> EventListener<TriggerEvent> {
-        self.event_bus.subscribe()
     }
 }

@@ -1,8 +1,8 @@
 # Contexts and Rust Module Structure
 
-Composition root: `main.rs`. Source for each application context is organized under `<context>/`:
+The composition root, `app/src/main.rs`, creates [event channels](infrastructure.md) and passes the typed endpoints to each context. Source for each application context is organized under `<context>/`:
 
-- `mod.rs` — defines the context's composition struct, which owns wiring (repos, adapters, event bus). It provides `new(...)`, `subscribe()` → `EventListener`, and `run()` async loop.
+- `mod.rs` — defines the context's composition struct, which wires repositories and adapters. It provides `new(...)` and, for active contexts, a `run()` async loop.
 - `service.rs` — **business logic**: shared via `Arc`, emits events via `EventEmitter`.
 - `domain/` — types and logic.
 - `adapter/` — external IO (DB, MQTT, HTTP).

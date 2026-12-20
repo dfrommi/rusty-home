@@ -1,10 +1,10 @@
 # Home State
 
-Home state derives higher-level values from raw device state, other home states, and user triggers. The `HomeStateModule` struct owns the calculation loop directly; it does not follow the service/client pattern.
+Home state derives higher-level values from raw device state, other home states, and user triggers. The `HomeStateModule` struct owns the calculation loop directly. `HomeStateClient` provides read-only access to the latest published snapshot.
 
 ## Calculation and events
 
-A device-state `Changed` event resets a 50 ms debounce timer. A new trigger causes immediate recalculation. After calculation the next regular update is scheduled for 30 seconds later. The home-state context emits per-item `Updated` and `Changed` events and a `SnapshotUpdated` event for planning.
+A device-state change notification resets a 50 ms debounce timer. A new trigger causes immediate recalculation. After calculation the next regular update is scheduled for 30 seconds later. Publication replaces the current snapshot before sending notifications. Separate [queues](infrastructure.md) carry all populated points to observability, changed values to HomeKit, and changed room temperatures to the thermostat ACL. The first point counts as a change. One `SnapshotUpdated` notification wakes automation after each publication. Historical bootstrap steps do not publish.
 
 Live calculation uses Rayon. Historical bootstrap shifts time in 30-second steps and stays sequential because the Tokio time override is not inherited by Rayon workers.
 
@@ -12,7 +12,7 @@ Bootstrap can replay periods before a new state had any data. During bootstrap, 
 
 Source: `app/src/home_state/mod.rs`, `app/src/home_state/calc/mod.rs`.
 
-`app/src/home_state/calc/result.rs` stores the calculated time series. `snapshot.rs` exposes the latest values to consumers.
+`app/src/home_state/calc/result.rs` stores the calculated time series. `snapshot.rs` shares only the latest point of each nonempty series, the calculation time, and the publication correlation ID. A point retains its change time. If calculation produces no new value, the last point still in the series remains visible.
 
 ## Providers and dependencies
 

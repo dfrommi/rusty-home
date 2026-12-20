@@ -44,6 +44,13 @@ impl StateCalculationResult {
         self.start_time
     }
 
+    pub(super) fn latest_points(&self) -> HashMap<HomeStateId, DataPoint<HomeStateValue>> {
+        self.data
+            .iter()
+            .filter_map(|(&id, frame)| frame.last().map(|point| (id, point.clone())))
+            .collect()
+    }
+
     pub fn get_latest(&self, id: HomeStateId) -> Option<DataPoint<HomeStateValue>> {
         self.data.get(&id).and_then(|df| df.last().cloned())
     }

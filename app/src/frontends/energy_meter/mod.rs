@@ -76,7 +76,7 @@ mod tests {
         sync::atomic::{AtomicU64, Ordering},
     };
 
-    use infrastructure::EventBus;
+    use infrastructure::event_channel;
     use rusqlite::params;
 
     use crate::core::time::DateTime;
@@ -115,9 +115,8 @@ mod tests {
     #[tokio::test]
     async fn startup_publishes_latest_totals_from_sqlite_without_adding_readings() -> anyhow::Result<()> {
         let (_file, db) = test_database()?;
-        let bus = EventBus::new(8);
-        let mut readings = bus.subscribe();
-        let meter = EnergyMeter::new(db.clone(), bus.emitter())?;
+        let (tx, mut readings) = event_channel(8, "test");
+        let meter = EnergyMeter::new(db.clone(), tx)?;
         seed_heating_readings(
             &db,
             &[

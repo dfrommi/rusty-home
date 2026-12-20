@@ -10,14 +10,14 @@ use super::{
     hap::HomekitCharacteristic,
 };
 use crate::{
-    core::timeseries::DataPoint,
-    home_state::{HomeStateEvent, HomeStateValue},
+    home_state::{HomeStateClient, HomeStateValue},
     trigger::{TriggerClient, UserTrigger, UserTriggerTarget},
 };
 
 pub struct HomekitRunner {
     registry: HomekitRegistry,
-    state_change_rx: EventListener<HomeStateEvent>,
+    state_change_rx: EventListener<HomeStateValue>,
+    home_state: HomeStateClient,
     mqtt_sender: MqttSender,
     mqtt_receiver: MqttSubscription,
     trigger_client: TriggerClient,
@@ -27,7 +27,8 @@ pub struct HomekitRunner {
 impl HomekitRunner {
     pub fn new(
         registry: HomekitRegistry,
-        state_change_rx: EventListener<HomeStateEvent>,
+        state_change_rx: EventListener<HomeStateValue>,
+        home_state: HomeStateClient,
         mqtt_sender: MqttSender,
         mqtt_receiver: MqttSubscription,
         trigger_client: TriggerClient,
@@ -35,6 +36,7 @@ impl HomekitRunner {
         Self {
             registry,
             state_change_rx,
+            home_state,
             mqtt_sender,
             mqtt_receiver,
             trigger_client,
@@ -44,6 +46,8 @@ impl HomekitRunner {
 
     pub async fn run(mut self) {
         self.register_accessory().await;
+        let mut refresh = tokio::time::interval(std::time::Duration::from_secs(15 * 60));
+        refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
             tokio::select! {
@@ -53,18 +57,26 @@ impl HomekitRunner {
                     },
                     None => {
                         tracing::error!("Homekit MQTT receiver channel closed");
+                        return;
                     }
                 },
 
-                state_change = self.state_change_rx.recv() => if let Some(HomeStateEvent::Changed(state)) = state_change {
+                state_change = self.state_change_rx.recv() => {
+                    let Some(state) = state_change else { return };
                     self.handle_state_change(state).await;
+                }
+                _ = refresh.tick() => {
+                    if let Some(snapshot) = self.home_state.snapshot() {
+                        let exports = self.registry.export_snapshot(&snapshot);
+                        self.publish_events(exports).await;
+                    }
                 }
             }
         }
     }
 
-    async fn handle_state_change(&mut self, state: DataPoint<HomeStateValue>) {
-        let exports = self.registry.export_state(&state.value);
+    async fn handle_state_change(&mut self, state: HomeStateValue) {
+        let exports = self.registry.export_state(&state);
         self.publish_events(exports).await;
     }
 

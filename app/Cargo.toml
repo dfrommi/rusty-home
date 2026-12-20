@@ -38,6 +38,7 @@ reqwest = { workspace = true }
 reqwest-middleware = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 assert-json-diff = { workspace = true }
 mockito = { workspace = true }
 

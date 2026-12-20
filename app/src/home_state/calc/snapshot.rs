@@ -1,13 +1,15 @@
 use infrastructure::{CorrelationId, TraceContext};
+use std::{collections::HashMap, sync::Arc};
 
 use crate::{
     core::{time::DateTime, timeseries::DataPoint},
-    home_state::{HomeStateId, HomeStateItem, calc::StateCalculationResult},
+    home_state::{HomeStateId, HomeStateItem, HomeStateValue, calc::StateCalculationResult},
 };
 
 #[derive(Clone, Debug)]
 pub struct StateSnapshot {
-    data: StateCalculationResult,
+    timestamp: DateTime,
+    data: Arc<HashMap<HomeStateId, DataPoint<HomeStateValue>>>,
     correlation_id: Option<CorrelationId>,
 }
 
@@ -20,7 +22,8 @@ impl Default for StateSnapshot {
 impl StateSnapshot {
     pub fn new(result: StateCalculationResult) -> Self {
         StateSnapshot {
-            data: result,
+            timestamp: result.timestamp(),
+            data: Arc::new(result.latest_points()),
             correlation_id: TraceContext::current().correlation_id(),
         }
     }
@@ -30,7 +33,7 @@ impl StateSnapshot {
     }
 
     pub fn timestamp(&self) -> DateTime {
-        self.data.timestamp()
+        self.timestamp
     }
 
     #[allow(clippy::expect_used)]
@@ -38,7 +41,7 @@ impl StateSnapshot {
     where
         S: Into<HomeStateId> + HomeStateItem + Clone,
     {
-        let state_value = self.data.get_latest(id.clone().into())?;
+        let state_value = self.data.get(&id.clone().into())?;
         let value = id
             .try_downcast(state_value.value.clone())
             .expect("Internal error: HomeStateValue type mismatch");

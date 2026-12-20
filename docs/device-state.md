@@ -6,10 +6,12 @@ Device state records measurements received from external systems. State collecti
 
 `DeviceStateModule` wires incoming adapters, `DeviceStateService`, and `DeviceAvailabilityService`. The client exposes cross-context access to state and availability.
 
+Each adapter has a persistent receive loop on the same Tokio task. `DeviceStateModule::run` selects between **source lifetimes**, not individual batches. Completing one batch must not cancel another source's pending work: Home Assistant loads initial state over HTTP, and Tado can collect availability before awaiting a second HTTP request. Each loop processes a batch synchronously, then yields so buffered input cannot monopolize the task. If a source returns `None`, the module exits and application supervision takes over.
+
 `DeviceStateService::handle_state_update` checks the latest stored value before saving. Equal values or changes within the item's minimum storage delta are duplicates; stale updates are ignored. An inserted value is saved to SQLite before cache invalidation and event emission.
 
-- `Updated` is emitted for accepted inserted and duplicate values, for observability.
-- `Changed` is emitted only for inserted values and drives home-state recalculation.
+- The observability queue receives inserted and duplicate points.
+- Only inserts notify the separate home-state recalculation queue. The notification carries no data; calculation reads persisted state.
 - Stale values and updates received during shifted time do not emit these events.
 
 Source: `app/src/device_state/mod.rs`, `app/src/device_state/state_service.rs`, `app/src/device_state/adapter/db/`.

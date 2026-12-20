@@ -13,7 +13,7 @@ Smart-home collection and automation software.
 
 - `app/` — main application crate (modules in `app/src/`)
 - `lib/macro/` — procedural derive macros
-- `lib/infrastructure/` — cross-cutting infrastructure (MQTT, event bus)
+- `lib/infrastructure/` — cross-cutting infrastructure (MQTT, event channels)
 
 ## Development Lifecycle
 

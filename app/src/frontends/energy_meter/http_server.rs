@@ -64,7 +64,7 @@ async fn handle_heating_reading(
 mod tests {
     use actix_web::{App, http::StatusCode, test};
     use anyhow::Context as _;
-    use infrastructure::EventBus;
+    use infrastructure::event_channel;
     use serde_json::json;
 
     use crate::{
@@ -78,9 +78,8 @@ mod tests {
     #[actix_web::test]
     async fn http_reading_is_stored_and_emitted_as_cumulative_reading() -> anyhow::Result<()> {
         let (_file, db) = test_database()?;
-        let bus = EventBus::new(8);
-        let mut readings = bus.subscribe();
-        let meter = EnergyMeter::new(db.clone(), bus.emitter())?;
+        let (tx, mut readings) = event_channel(8, "test");
+        let meter = EnergyMeter::new(db.clone(), tx)?;
         seed_heating_readings(
             &db,
             &[
@@ -123,8 +122,8 @@ mod tests {
     #[actix_web::test]
     async fn readings_cannot_decrease_unless_previous_reading_was_year_end() -> anyhow::Result<()> {
         let (_file, db) = test_database()?;
-        let bus = EventBus::new(8);
-        let meter = EnergyMeter::new(db.clone(), bus.emitter())?;
+        let (tx, _readings) = event_channel(8, "test");
+        let meter = EnergyMeter::new(db.clone(), tx)?;
         let app = test::init_service(App::new().service(meter.new_web_service())).await;
         seed_heating_readings(
             &db,
@@ -174,9 +173,8 @@ mod tests {
     #[actix_web::test]
     async fn year_end_reading_closes_previous_year_and_allows_lower_new_year_baseline() -> anyhow::Result<()> {
         let (_file, db) = test_database()?;
-        let bus = EventBus::new(8);
-        let mut readings = bus.subscribe();
-        let meter = EnergyMeter::new(db.clone(), bus.emitter())?;
+        let (tx, mut readings) = event_channel(8, "test");
+        let meter = EnergyMeter::new(db.clone(), tx)?;
         let app = test::init_service(App::new().service(meter.new_web_service())).await;
         seed_heating_readings(&db, &[("bedroom", 100.0, "2026-12-30T12:00:00Z", false)])?;
         let request = |value: &str| {
@@ -249,9 +247,8 @@ mod tests {
     #[actix_web::test]
     async fn sqlite_failure_returns_error_without_emitting_a_reading() -> anyhow::Result<()> {
         let (_file, db) = test_database()?;
-        let bus = EventBus::new(8);
-        let mut readings = bus.subscribe();
-        let meter = EnergyMeter::new(db.clone(), bus.emitter())?;
+        let (tx, mut readings) = event_channel(8, "test");
+        let meter = EnergyMeter::new(db.clone(), tx)?;
         let app = test::init_service(App::new().service(meter.new_web_service())).await;
         let request = || {
             test::TestRequest::put()
@@ -280,8 +277,8 @@ mod tests {
     #[actix_web::test]
     async fn invalid_values_are_rejected_before_writing() -> anyhow::Result<()> {
         let (_file, db) = test_database()?;
-        let bus = EventBus::new(8);
-        let meter = EnergyMeter::new(db.clone(), bus.emitter())?;
+        let (tx, _readings) = event_channel(8, "test");
+        let meter = EnergyMeter::new(db.clone(), tx)?;
         let app = test::init_service(App::new().service(meter.new_web_service())).await;
         for value in ["NaN", "inf", "-inf", "-1"] {
             let request = test::TestRequest::put()

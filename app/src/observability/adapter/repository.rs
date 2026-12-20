@@ -29,6 +29,7 @@ impl VictoriaRepository {
         let resp = self
             .client
             .post(format!("{}/api/v1/import/prometheus", self.base_url))
+            .timeout(std::time::Duration::from_secs(10))
             .body(body)
             .send()
             .await?;

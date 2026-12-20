@@ -34,7 +34,7 @@ Use the [glossary](../GLOSSARY.md) for canonical terminology: **context** means 
 | Topic | Read when | What it documents |
 | --- | --- | --- |
 | [Core types and time series](core.md) | Using history, units, or estimation helpers | State timestamps, deduplication, interpolation, units, and weighted aging; time guidance lives in `AGENTS.md` |
-| [Infrastructure](infrastructure.md) | Using MQTT or the event bus | Topic stripping, QoS, and lost lagged messages |
+| [Infrastructure](infrastructure.md) | Using MQTT or in-process event channels | Topic stripping, QoS, HTTP timeouts, and per-subscriber overflow |
 | [Macros](macros.md) | Adding state or identifier types | Generated identifiers, conversions, and naming constraints |
 | [Observability](observability.md) | Instrumenting or investigating runtime behavior | Telemetry pipelines, metric conversions, query guidance, and datasource map |
 

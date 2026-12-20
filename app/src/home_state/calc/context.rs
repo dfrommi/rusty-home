@@ -84,13 +84,11 @@ impl StateCalculationContext {
     where
         S: Into<HomeStateId> + HomeStateItem + Clone,
     {
-        let df = self
-            .data_frame(id.clone().into(), since)?
-            .map(|dp: &DataPoint<HomeStateValue>| {
-                id.try_downcast(dp.value.clone())
-                    .expect("Internal error: State value projection failed in all_since")
-            });
-        Some(df)
+        let df = self.data_frame(id.clone().into(), since)?;
+        Some(project(df, |value| {
+            id.try_downcast(value)
+                .expect("Internal error: State value projection failed in all_since")
+        }))
     }
 
     #[allow(clippy::expect_used)]
@@ -104,8 +102,8 @@ impl StateCalculationContext {
             .get_state_since(&device_state_id, since)
             .ok()??;
 
-        Some(df.map(|dp| {
-            id.try_downcast(dp.value.clone())
+        Some(project(df, |value| {
+            id.try_downcast(value)
                 .expect("Internal error: Device state projection failed in device_states")
         }))
     }
@@ -213,7 +211,7 @@ impl StateCalculationContext {
         calculated_value
     }
 
-    fn data_frame(&self, id: HomeStateId, since: DateTime) -> Option<DataFrame<HomeStateValue>> {
+    pub(super) fn data_frame(&self, id: HomeStateId, since: DateTime) -> Option<DataFrame<HomeStateValue>> {
         if self.start_time < since {
             return None;
         }
@@ -226,6 +224,10 @@ impl StateCalculationContext {
 
         if df.is_empty() { None } else { Some(df) }
     }
+}
+
+fn project<T: Clone, U: Clone>(df: DataFrame<T>, convert: impl Fn(T) -> U) -> DataFrame<U> {
+    DataFrame::new(df.into_iter().map(|dp| DataPoint::new(convert(dp.value), dp.timestamp)))
 }
 
 #[cfg(test)]

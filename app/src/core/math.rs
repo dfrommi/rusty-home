@@ -29,65 +29,48 @@ where
     }
 
     fn average(&self) -> f64 {
-        let values = self
-            .current_and_next()
-            .into_iter()
-            .map(|(dp1, dp2)| {
-                let dp2 = match dp2 {
-                    Some(dp2) => dp2,
-                    None => &DataPoint::new(dp1.value.clone(), t!(now)),
-                };
-
-                let value1: f64 = dp1.value.clone().into();
-                let value2: f64 = dp2.value.clone().into();
-                let weight = dp2.timestamp.elapsed_since(dp1.timestamp).as_secs_f64();
-                let avg = weight * (value1 + value2) / 2.0;
-                (avg, weight)
-            })
-            .collect::<Vec<_>>();
-
-        let total_weight: f64 = values.iter().map(|(_, w)| *w).sum();
-        let total_value: f64 = values.iter().map(|(v, _)| *v).sum();
-        if total_weight != 0.0 {
-            total_value / total_weight
-        } else {
-            0.0
-        }
+        let (sum, weight) = integrate(self, |start, end| {
+            let a: f64 = start.value.clone().into();
+            let b: f64 = end.value.clone().into();
+            let seconds = end.timestamp.elapsed_since(start.timestamp).as_secs_f64();
+            (seconds * (a + b) / 2.0, seconds)
+        });
+        if weight != 0.0 { sum / weight } else { 0.0 }
     }
+}
+
+// Accumulate each interval's contribution and weight, holding the last value until now.
+fn integrate<T: Clone>(df: &DataFrame<T>, interval: impl Fn(&DataPoint<T>, &DataPoint<T>) -> (f64, f64)) -> (f64, f64) {
+    let mut points = df.iter().peekable();
+    let mut sum = 0.0;
+    let mut weight = 0.0;
+    while let Some(start) = points.next() {
+        let end = match points.peek() {
+            Some(next) => *next,
+            None => &DataPoint::new(start.value.clone(), t!(now)),
+        };
+        let (value, w) = interval(start, end);
+        sum += value;
+        weight += w;
+    }
+    (sum, weight)
 }
 
 fn age_weighted_sum_and_count<T>(df: &DataFrame<T>, tau: Duration, interpolator: impl Interpolator<T>) -> (f64, f64)
 where
     T: Into<f64> + Clone,
 {
-    let values = df
-        .current_and_next()
-        .into_iter()
-        .map(|(dp1, dp2)| {
-            let dp2 = match dp2 {
-                Some(dp2) => dp2,
-                None => &DataPoint::new(dp1.value.clone(), t!(now)),
-            };
-
-            assert!(dp1.timestamp <= dp2.timestamp);
-
-            let age_factor = tau.as_secs_f64()
-                * (exp_decay_since(dp2.timestamp, tau.clone()) - exp_decay_since(dp1.timestamp, tau.clone()));
-
-            let value: T = interpolator
-                .interpolate(DateTime::midpoint(&dp1.timestamp, &dp2.timestamp), dp1, dp2)
-                //this should really never ever happen as "at" is guaranteed to be between dp1 and dp2
-                .unwrap_or(dp1.value.clone());
-
-            let value: f64 = value.into();
-            (value, age_factor)
-        })
-        .collect::<Vec<_>>();
-
-    let sum: f64 = values.iter().map(|(v, w)| v * w).sum();
-    let weights_sum: f64 = values.iter().map(|(_, w)| *w).sum();
-
-    (sum, weights_sum)
+    let tau = tau.as_secs_f64();
+    integrate(df, |start, end| {
+        assert!(start.timestamp <= end.timestamp);
+        let weight = tau * (exp_decay_since(end.timestamp, tau) - exp_decay_since(start.timestamp, tau));
+        let midpoint = DateTime::midpoint(&start.timestamp, &end.timestamp);
+        let value: f64 = interpolator
+            .interpolate(midpoint, start, end)
+            .unwrap_or_else(|_| start.value.clone())
+            .into();
+        (value * weight, weight)
+    })
 }
 
 pub fn round_to_one_decimal<T: Into<f64> + From<f64>>(x: T) -> T {
@@ -107,9 +90,8 @@ fn logit(p: Probability) -> f64 {
     (p / (1.0 - p)).ln()
 }
 
-fn exp_decay_since(ts: DateTime, tau: Duration) -> f64 {
+fn exp_decay_since(ts: DateTime, tau: f64) -> f64 {
     let dt = ts.elapsed().as_secs_f64();
-    let tau = tau.as_secs_f64();
     (-dt / tau).exp()
 }
 

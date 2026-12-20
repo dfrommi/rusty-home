@@ -74,9 +74,9 @@ fn calculate_state_data(
     cutoff: DateTime,
     parallel: bool,
 ) -> HashMap<HomeStateId, DataFrame<HomeStateValue>> {
-    let calculate = |id: &HomeStateId| match ctx.all_since(*id, cutoff) {
-        Some(df) if !df.is_empty() => Some((*id, df)),
-        _ => {
+    let calculate = |id: &HomeStateId| match ctx.data_frame(*id, cutoff) {
+        Some(df) => Some((*id, df)),
+        None => {
             tracing::warn!("Home state value for {:?} could not be calculated", id);
             None
         }

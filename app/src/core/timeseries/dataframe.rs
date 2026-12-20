@@ -1,5 +1,3 @@
-use std::collections::{BTreeMap, BTreeSet};
-
 use crate::{
     core::{
         time::{DateTime, DateTimeRange, Duration},
@@ -13,28 +11,29 @@ use super::DataPoint;
 
 #[derive(Debug, Clone)]
 pub struct DataFrame<T: Clone> {
-    data: BTreeMap<DateTime, DataPoint<T>>,
+    // Strictly increasing timestamps. Equal values are allowed in bulk input.
+    data: Vec<DataPoint<T>>,
 }
 
 impl<T: Clone> DataFrame<T> {
     pub fn empty() -> Self {
-        Self { data: BTreeMap::new() }
+        Self { data: Vec::new() }
     }
 
     pub fn new(values: impl IntoIterator<Item = DataPoint<T>>) -> Self {
-        let mut data: BTreeMap<DateTime, DataPoint<T>> = BTreeMap::new();
-
-        //process sorted by timestamp to ensure deterministic behavior when interting
-        let values = {
-            let mut vals: Vec<DataPoint<T>> = values.into_iter().collect();
-            vals.sort_by_key(|dp| dp.timestamp);
-            vals
-        };
-
-        for dp in values {
-            data.insert(dp.timestamp, dp);
+        let mut data: Vec<_> = values.into_iter().collect();
+        if data.is_sorted_by(|a, b| a.timestamp < b.timestamp) {
+            return Self { data };
         }
-
+        data.sort_by_key(|dp| dp.timestamp);
+        // Stable ordering makes the last input at each timestamp win.
+        data.dedup_by(|later, earlier| {
+            if later.timestamp != earlier.timestamp {
+                return false;
+            }
+            std::mem::swap(earlier, later);
+            true
+        });
         Self { data }
     }
 
@@ -50,24 +49,32 @@ impl<T: Clone> DataFrame<T> {
         let (df1, interp1) = data1;
         let (df2, interp2) = data2;
 
-        let mut all_timestamps: BTreeSet<DateTime> = BTreeSet::new();
-        all_timestamps.extend(df1.data.keys());
-        all_timestamps.extend(df2.data.keys());
-        all_timestamps.insert(t!(now));
+        let mut left = df1.iter_dt().peekable();
+        let mut right = df2.iter_dt().peekable();
+        let mut now = Some(t!(now));
+        let mut data = Vec::new();
 
-        let mut new_data_points = Vec::new();
-
-        for dt in all_timestamps {
+        // Merge both ordered inputs and now, consuming coincident timestamps together.
+        while let Some(dt) = [left.peek().copied(), right.peek().copied(), now]
+            .into_iter()
+            .flatten()
+            .min()
+        {
+            left.next_if_eq(&dt);
+            right.next_if_eq(&dt);
+            if now == Some(dt) {
+                now = None;
+            }
             let value1 = interp1.interpolate_df(dt, df1);
             let value2 = interp2.interpolate_df(dt, df2);
 
             if let (Some(value1), Some(value2)) = (value1, value2) {
                 let new_value = f(&DataPoint::new(value1, dt), &DataPoint::new(value2, dt));
-                new_data_points.push(DataPoint::new(new_value, dt));
+                data.push(DataPoint::new(new_value, dt));
             }
         }
 
-        DataFrame::new(new_data_points)
+        Self { data }
     }
 
     pub fn retain_range(
@@ -79,69 +86,70 @@ impl<T: Clone> DataFrame<T> {
         let start = *range.start();
         let end = *range.end();
 
-        if !self.data.contains_key(&start)
-            && let Some(dp_at_start) = start_interpolator.interpolate_df(start, &self)
+        if let Err(index) = self.data.binary_search_by_key(&start, |dp| dp.timestamp)
+            && let Some(value) = start_interpolator.interpolate_df(start, &self)
         {
-            self.data.insert(start, DataPoint::new(dp_at_start, start));
+            self.data.insert(index, DataPoint::new(value, start));
         }
-
-        if !self.data.contains_key(&end)
-            && let Some(dp_at_end) = end_interpolator.interpolate_df(end, &self)
+        if let Err(index) = self.data.binary_search_by_key(&end, |dp| dp.timestamp)
+            && let Some(value) = end_interpolator.interpolate_df(end, &self)
         {
-            self.data.insert(end, DataPoint::new(dp_at_end, end));
+            self.data.insert(index, DataPoint::new(value, end));
         }
-
-        self.data.retain(|k, _| *k >= start && *k <= end);
-
+        self.data.truncate(self.upper_bound(end));
+        self.data.drain(..self.lower_bound(start));
         self
     }
 
+    fn lower_bound(&self, at: DateTime) -> usize {
+        self.data.partition_point(|dp| dp.timestamp < at)
+    }
+
+    fn upper_bound(&self, at: DateTime) -> usize {
+        self.data.partition_point(|dp| dp.timestamp <= at)
+    }
+
+    fn history_start(&self, since: DateTime) -> usize {
+        self.upper_bound(since).saturating_sub(1)
+    }
+
     pub fn get_since_plus_one(&self, since: DateTime) -> Self {
-        let cutoff = self.prev_or_at(since).map(|dp| dp.timestamp).unwrap_or(since);
-        let points = self.data.range(cutoff..).map(|(_, dp)| dp.clone()).collect::<Vec<_>>();
-        DataFrame::new(points)
+        let history = &self.data[self.history_start(since)..];
+        // Home-state calculation appends the current point after copying the history.
+        let mut data = Vec::with_capacity(history.len() + 1);
+        data.extend_from_slice(history);
+        Self { data }
     }
 
     pub fn get_since_plus_one_until(&self, range: DateTimeRange) -> Self {
-        let start_cutoff = self
-            .prev_or_at(*range.start())
-            .map(|dp| dp.timestamp)
-            .unwrap_or(*range.start());
-        let end_cutoff = *range.end();
-        let points = self
-            .data
-            .range(start_cutoff..=end_cutoff)
-            .map(|(_, dp)| dp.clone())
-            .collect::<Vec<_>>();
-        DataFrame::new(points)
+        let start = self.history_start(*range.start());
+        let end = self.upper_bound(*range.end());
+        Self {
+            data: self.data[start..end].to_vec(),
+        }
     }
 
     pub fn remove_before_keep_one_more(&mut self, before: DateTime) {
-        let cutoff = self.prev_or_at(before).map(|dp| dp.timestamp).unwrap_or(before);
-        //Is there a bulk operation?
-        self.data.retain(|k, _| *k >= cutoff);
+        self.data.drain(..self.history_start(before));
     }
 
     pub fn map<U: Clone>(&self, f: impl Fn(&DataPoint<T>) -> U) -> DataFrame<U> {
-        let values = self.data.values().map(|dp| {
-            let ts = dp.timestamp;
-            DataPoint::new(f(dp), ts)
-        });
-
-        DataFrame::new(values)
+        DataFrame {
+            data: self.data.iter().map(|dp| dp.with(f(dp))).collect(),
+        }
     }
 
     pub fn latest_where(&self, predicate: impl Fn(&DataPoint<T>) -> bool) -> Option<&DataPoint<T>> {
-        self.data.values().rev().find(|dp| predicate(dp))
+        self.data.iter().rev().find(|dp| predicate(dp))
     }
 
     pub fn any(&self, predicate: impl Fn(&DataPoint<T>) -> bool) -> bool {
-        self.data.values().rev().any(predicate)
+        self.data.iter().rev().any(predicate)
     }
 
     pub fn fulfilled_since(&self, predicate: impl Fn(&DataPoint<T>) -> bool) -> Option<DateTime> {
         self.data
-            .values()
+            .iter()
             .rev()
             .take_while(|dp| predicate(dp))
             .last()
@@ -152,12 +160,26 @@ impl<T: Clone> DataFrame<T> {
     where
         T: PartialEq,
     {
-        //depuplicate values
-        let prev = self.prev(dp.timestamp);
-        match prev {
-            Some(prev_dp) if prev_dp.value == dp.value => return,
-            _ => self.data.insert(dp.timestamp, dp),
-        };
+        if let Some(last) = self.last()
+            && dp.timestamp > last.timestamp
+        {
+            if last.value != dp.value {
+                self.data.push(dp);
+            }
+            return;
+        }
+
+        let index = self.lower_bound(dp.timestamp);
+        if self.data[..index].last().is_some_and(|prev| prev.value == dp.value) {
+            return;
+        }
+        if let Some(existing) = self.data.get_mut(index)
+            && existing.timestamp == dp.timestamp
+        {
+            *existing = dp;
+        } else {
+            self.data.insert(index, dp);
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -173,15 +195,15 @@ impl<T: Clone> DataFrame<T> {
     }
 
     pub fn first(&self) -> Option<&DataPoint<T>> {
-        self.data.values().next()
+        self.data.first()
     }
 
     pub fn last(&self) -> Option<&DataPoint<T>> {
-        self.data.values().next_back()
+        self.data.last()
     }
 
     pub fn last2(&self) -> Option<(&DataPoint<T>, &DataPoint<T>)> {
-        let mut iter = self.data.values().rev();
+        let mut iter = self.data.iter().rev();
         let last = iter.next()?;
         let second_last = iter.next()?;
         Some((second_last, last))
@@ -198,21 +220,13 @@ impl<T: Clone> DataFrame<T> {
     where
         T: std::ops::Sub<Output = T> + std::ops::Mul<f64, Output = T> + Clone,
     {
-        let mut iter = self.data.range(..=at).rev();
-        let last = iter.next()?.1;
-
-        for (_, dp) in iter {
-            let duration = last.timestamp.elapsed_since(dp.timestamp);
-            if duration >= min_duration {
-                return Some(RateOfChange::from_dps(dp, last));
-            }
-        }
-
-        None
+        let (last, earlier) = self.data[..self.upper_bound(at)].split_last()?;
+        let end = earlier.partition_point(|dp| last.timestamp.elapsed_since(dp.timestamp) >= min_duration);
+        Some(RateOfChange::from_dps(earlier[..end].last()?, last))
     }
 
     pub fn at(&self, at: DateTime, interpolator: impl Interpolator<T>) -> Option<DataPoint<T>> {
-        if let Some(dp) = self.data.get(&at) {
+        if let Some(dp) = self.next(at).filter(|dp| dp.timestamp == at) {
             Some(dp.clone())
         } else {
             interpolator
@@ -222,49 +236,43 @@ impl<T: Clone> DataFrame<T> {
     }
 
     pub fn prev_or_at(&self, at: DateTime) -> Option<&DataPoint<T>> {
-        self.data.range(..=at).next_back().map(|(_, v)| v)
+        self.data[..self.upper_bound(at)].last()
     }
 
     pub fn prev(&self, at: DateTime) -> Option<&DataPoint<T>> {
-        self.data.range(..at).next_back().map(|(_, v)| v)
+        self.data[..self.lower_bound(at)].last()
     }
 
     pub fn next(&self, at: DateTime) -> Option<&DataPoint<T>> {
-        self.data.range(at..).next().map(|(_, v)| v)
+        self.data.get(self.lower_bound(at))
     }
 
     pub fn with_duration_until_next_dp(&self) -> Vec<DataPoint<(T, Duration)>> {
-        self.current_and_next()
-            .into_iter()
+        self.pairs()
             .map(|(current, next)| {
-                current.map_value(|_| {
-                    (
-                        current.value.clone(),
-                        next.map_or(t!(now), |n| n.timestamp).elapsed_since(current.timestamp),
-                    )
-                })
+                let end = next.map_or_else(|| t!(now), |n| n.timestamp);
+                current.with((current.value.clone(), end.elapsed_since(current.timestamp)))
             })
-            .collect::<Vec<_>>()
+            .collect()
+    }
+
+    fn pairs(&self) -> impl Iterator<Item = (&DataPoint<T>, Option<&DataPoint<T>>)> {
+        self.data
+            .iter()
+            .enumerate()
+            .map(|(i, point)| (point, self.data.get(i + 1)))
     }
 
     pub fn current_and_next(&self) -> Vec<(&DataPoint<T>, Option<&DataPoint<T>>)> {
-        let mut result = vec![];
-        let mut iter = self.data.iter().peekable();
-
-        while let Some((_, value)) = iter.next() {
-            let next = iter.peek().map(|(_, v)| *v);
-            result.push((value, next));
-        }
-
-        result
+        self.pairs().collect()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &DataPoint<T>> {
-        self.data.values()
+        self.data.iter()
     }
 
     pub fn iter_dt(&self) -> impl Iterator<Item = DateTime> + '_ {
-        self.data.keys().cloned()
+        self.data.iter().map(|dp| dp.timestamp)
     }
 }
 
@@ -273,8 +281,7 @@ impl<T: Clone> IntoIterator for DataFrame<T> {
     type IntoIter = std::vec::IntoIter<DataPoint<T>>;
 
     fn into_iter(self) -> Self::IntoIter {
-        //TODO optimize to avoid collecting into vec first
-        self.data.into_values().collect::<Vec<_>>().into_iter()
+        self.data.into_iter()
     }
 }
 
@@ -296,3 +303,6 @@ where
         Self::empty()
     }
 }
+
+#[cfg(test)]
+mod tests;

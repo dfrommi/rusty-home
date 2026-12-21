@@ -80,6 +80,8 @@ See [local thermal comfort](thermal-comfort.md) for hypotheses and measurements,
 
 **Resident observations, same date:** The bedroom unit blows directly onto the outer-wall sensor (`bedroom/temp_sensor_outer_wall`). Its reports describe local conditions, not independent evidence of room drying or corner surface temperature. The recovery time is unknown. The resident suspected long runs and recalled the unit still running with about 50% RH on its display. This was a local reading, not a target or a requested stop threshold. See [what the fan reports measure](calculations.md#bedroom-dehumidifier-feedback).
 
+**Bedroom unit, 21 December 2026:** The intake faces the room and the outlet blows upward along the exterior wall toward the vulnerable corner about two metres above. The effect on the corner surface is unmeasured. Continuous mode is intentional: Rusty Home decides when to run. The appliance beeps when the tank is full. Its internal temperature and relative humidity are recorded separately for analysis, not used as room measurements or stop criteria.
+
 #### Recorded runs and moisture changes
 
 A retrospective review of a Rusty Home SQLite backup covered 1 October through 14 December 2026 (partial final day). It counted each complete Off → nonzero speed → Off interval in `fan_activity/bedroom_dehumidifier`, ordered by timestamp and ID. The 94 intervals had a median duration of 19.7 minutes. Five exceeded 31 minutes; the longest lasted 49.5 minutes. No later speed change explained these overruns. The backup had no decision trace to establish the cause.

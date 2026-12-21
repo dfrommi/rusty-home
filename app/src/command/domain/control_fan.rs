@@ -1,6 +1,6 @@
 use crate::{
     command::{CommandBehavior, CommandDisplayParts, CommandState, CommandTargetBehavior},
-    core::unit::FanAirflow,
+    core::unit::FanSpeed,
     home_state::{FanActivity, StateSnapshot},
 };
 use anyhow::Result;
@@ -18,7 +18,7 @@ pub enum Fan {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ControlFan {
     pub device: Fan,
-    pub speed: FanAirflow,
+    pub speed: FanSpeed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, derive_more::Display, Id)]
@@ -28,7 +28,7 @@ pub struct ControlFanTarget {
 }
 
 impl ControlFanTarget {
-    pub fn to_command(&self, speed: FanAirflow) -> ControlFan {
+    pub fn to_command(&self, speed: FanSpeed) -> ControlFan {
         ControlFan {
             device: self.device.clone(),
             speed,
@@ -84,7 +84,7 @@ impl CommandTargetBehavior for ControlFanTarget {
     type Command = ControlFan;
 
     fn to_default_command(&self) -> Option<Self::Command> {
-        Some(self.to_command(FanAirflow::Off))
+        Some(self.to_command(FanSpeed::Off))
     }
 }
 
@@ -98,10 +98,10 @@ mod tests {
             device: Fan::BedroomDehumidifier,
         };
 
-        let command = target.to_command(FanAirflow::Off);
+        let command = target.to_command(FanSpeed::Off);
 
         assert_eq!(command.device, Fan::BedroomDehumidifier);
-        assert_eq!(command.speed, FanAirflow::Off);
+        assert_eq!(command.speed, FanSpeed::Off);
     }
 
     #[test]
@@ -112,14 +112,14 @@ mod tests {
 
         let command = target.to_default_command().expect("fan target has a default command");
 
-        assert_eq!(command.speed, FanAirflow::Off);
+        assert_eq!(command.speed, FanSpeed::Off);
     }
 
     #[test]
     fn command_exposes_its_target_and_display_parts() {
         let command = ControlFan {
             device: Fan::BedroomDehumidifier,
-            speed: FanAirflow::Off,
+            speed: FanSpeed::Off,
         };
 
         assert_eq!(

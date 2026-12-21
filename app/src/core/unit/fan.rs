@@ -2,22 +2,17 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Hash, Eq, PartialEq, Serialize, Deserialize)]
-pub enum FanAirflow {
-    Off,
-    Forward(FanSpeed),
-}
-
-#[derive(Debug, Clone, Hash, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, Serialize, Deserialize)]
 pub enum FanSpeed {
+    Off,
     Low,
     Medium,
     High,
 }
 
-impl FanAirflow {
+impl FanSpeed {
     pub fn is_off(&self) -> bool {
-        self == &FanAirflow::Off
+        self == &FanSpeed::Off
     }
 
     pub fn is_on(&self) -> bool {
@@ -25,38 +20,56 @@ impl FanAirflow {
     }
 }
 
-impl Display for FanAirflow {
+impl Display for FanSpeed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FanAirflow::Off => write!(f, "off"),
-            FanAirflow::Forward(FanSpeed::Low) => write!(f, "low"),
-            FanAirflow::Forward(FanSpeed::Medium) => write!(f, "medium"),
-            FanAirflow::Forward(FanSpeed::High) => write!(f, "high"),
+            FanSpeed::Off => write!(f, "off"),
+            FanSpeed::Low => write!(f, "low"),
+            FanSpeed::Medium => write!(f, "medium"),
+            FanSpeed::High => write!(f, "high"),
         }
     }
 }
 
-impl From<&FanAirflow> for f64 {
-    fn from(value: &FanAirflow) -> Self {
+impl From<&FanSpeed> for f64 {
+    fn from(value: &FanSpeed) -> Self {
         match value {
-            FanAirflow::Off => 0.0,
-            FanAirflow::Forward(FanSpeed::Low) => 2.0,
-            FanAirflow::Forward(FanSpeed::Medium) => 3.0,
-            FanAirflow::Forward(FanSpeed::High) => 4.0,
+            FanSpeed::Off => 0.0,
+            FanSpeed::Low => 2.0,
+            FanSpeed::Medium => 3.0,
+            FanSpeed::High => 4.0,
         }
     }
 }
 
-impl From<f64> for FanAirflow {
+impl From<f64> for FanSpeed {
     fn from(value: f64) -> Self {
         if value > 3.0 {
-            FanAirflow::Forward(FanSpeed::High)
+            FanSpeed::High
         } else if value > 2.0 {
-            FanAirflow::Forward(FanSpeed::Medium)
+            FanSpeed::Medium
         } else if value > 1.0 {
-            FanAirflow::Forward(FanSpeed::Low)
+            FanSpeed::Low
         } else {
-            FanAirflow::Off
+            FanSpeed::Off
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_state_keeps_historical_speed_codes() {
+        for (speed, code) in [
+            (FanSpeed::Off, 0.0),
+            (FanSpeed::Low, 2.0),
+            (FanSpeed::Medium, 3.0),
+            (FanSpeed::High, 4.0),
+        ] {
+            assert_eq!(f64::from(&speed), code);
+            assert_eq!(FanSpeed::from(code), speed);
         }
     }
 }

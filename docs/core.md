@@ -12,6 +12,8 @@ Source: `app/src/core/timeseries/dataframe.rs`, `app/src/home_state/calc/context
 
 ## Serialization
 
+- `FanSpeed` stores one JSON string (`Off`, `Low`, `Medium`, or `High`) in home state and the `airflow` field of fan triggers. Device state retains the numeric codes `0`, `2`, `3`, and `4`, respectively. Migrate old direction objects to their speed strings before startup. Historical ceiling fan data can also contain `Silent` and `Turbo`. Only the raw device readings retain direction in the sign.
+
 - `DateTime` uses Chrono's RFC 3339 timestamp with an offset. `Duration` uses ISO 8601 strings, for example `PT8H15M`. Serialization drops fractional seconds.
 - `Range<T>` writes `min` and `max` using the payload type's representation. It also reads the previous `from` and `to` keys.
 - `RateOfChange<T>` stores and compares the hourly rate. Its sole serialized field is `per_hour`. Both constructors normalize once. Intervals below one second still give a zero rate. The original observation interval is not retained.

@@ -75,7 +75,7 @@ pub enum HomeStateValue {
     HeatingActive(HeatingActive, bool),
 
     EnergySaving(EnergySaving, bool),
-    FanActivity(FanActivity, FanAirflow),
+    FanActivity(FanActivity, FanSpeed),
     ValveOpening(ValveOpening, Percent),
     ThermostatSetPoint(ThermostatSetPoint, Range<DegreeCelsius>),
     PowerAvailable(PowerAvailable, bool),

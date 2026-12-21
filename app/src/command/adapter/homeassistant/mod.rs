@@ -1,7 +1,7 @@
 use super::metrics::*;
 use crate::client::homeassistant::{HomeAssistantClient, notification, progress_notification};
 use crate::command::{LightSignal, PushNotification, PushNotifyTarget, PushRecipient, WashingMachineState};
-use crate::core::unit::{FanAirflow, FanSpeed};
+use crate::core::unit::FanSpeed;
 use crate::t;
 
 const PUSH_TAG_WINDOW_OPENED: &str = "window_opened";
@@ -60,36 +60,25 @@ impl HomeAssistantCommandExecutor {
         &self,
         humidifier_id: &str,
         fan_id: &str,
-        airflow: &FanAirflow,
+        speed: &FanSpeed,
     ) -> anyhow::Result<()> {
-        match airflow {
-            FanAirflow::Off => self.client.set_power("humidifier", humidifier_id, false).await?,
-            FanAirflow::Forward(fan_speed) => {
-                let fan_preset = match fan_speed {
-                    FanSpeed::Low => "Low",
-                    FanSpeed::Medium => "Medium",
-                    FanSpeed::High => "High",
-                };
-
-                self.client.set_power("humidifier", humidifier_id, true).await?;
-                record_executed(humidifier_id);
-
-                self.client.fan_preset("set_preset_mode", fan_id, fan_preset).await?;
-                record_executed(fan_id);
-            }
+        let preset = match speed {
+            FanSpeed::Off => return self.client.set_power("humidifier", humidifier_id, false).await,
+            FanSpeed::Low => "Low",
+            FanSpeed::Medium => "Medium",
+            FanSpeed::High => "High",
         };
-
+        self.client.set_power("humidifier", humidifier_id, true).await?;
+        record_executed(humidifier_id);
+        self.client.fan_preset("set_preset_mode", fan_id, preset).await?;
+        record_executed(fan_id);
         Ok(())
     }
 
-    pub async fn set_philips_air_purifier_speed(&self, id: &str, airflow: &FanAirflow) -> anyhow::Result<()> {
-        match airflow {
-            FanAirflow::Off => self.client.set_power("fan", id, false).await?,
-            FanAirflow::Forward(speed) => {
-                self.client
-                    .fan_preset("turn_on", id, philips_air_purifier_preset(speed))
-                    .await?
-            }
+    pub async fn set_philips_air_purifier_speed(&self, id: &str, speed: &FanSpeed) -> anyhow::Result<()> {
+        match philips_air_purifier_preset(speed) {
+            None => self.client.set_power("fan", id, false).await?,
+            Some(preset) => self.client.fan_preset("turn_on", id, preset).await?,
         }
         record_executed(id);
         Ok(())
@@ -127,11 +116,12 @@ fn washing_machine_notification_payload(state: &WashingMachineState) -> serde_js
     }
 }
 
-fn philips_air_purifier_preset(speed: &FanSpeed) -> &'static str {
+fn philips_air_purifier_preset(speed: &FanSpeed) -> Option<&'static str> {
     match speed {
-        FanSpeed::Low => "speed_1",
-        FanSpeed::Medium => "speed_2",
-        FanSpeed::High => "speed_3",
+        FanSpeed::Off => None,
+        FanSpeed::Low => Some("speed_1"),
+        FanSpeed::Medium => Some("speed_2"),
+        FanSpeed::High => Some("speed_3"),
     }
 }
 
@@ -143,9 +133,10 @@ mod tests {
     use serde_json::json;
     #[test]
     fn maps_philips_air_purifier_command_speed_presets() {
-        assert_eq!(philips_air_purifier_preset(&FanSpeed::Low), "speed_1");
-        assert_eq!(philips_air_purifier_preset(&FanSpeed::Medium), "speed_2");
-        assert_eq!(philips_air_purifier_preset(&FanSpeed::High), "speed_3");
+        assert_eq!(philips_air_purifier_preset(&FanSpeed::Off), None);
+        assert_eq!(philips_air_purifier_preset(&FanSpeed::Low), Some("speed_1"));
+        assert_eq!(philips_air_purifier_preset(&FanSpeed::Medium), Some("speed_2"));
+        assert_eq!(philips_air_purifier_preset(&FanSpeed::High), Some("speed_3"));
     }
 
     #[tokio::test]

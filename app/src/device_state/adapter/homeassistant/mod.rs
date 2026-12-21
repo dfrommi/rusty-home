@@ -13,9 +13,7 @@ use crate::core::time::{DateTime, Duration};
 use serde_json::Value;
 
 use crate::core::timeseries::DataPoint;
-use crate::core::unit::{
-    AllergenIndexValue, DegreeCelsius, FanAirflow, FanSpeed, Lux, MicrogramsPerCubicMeter, Percent,
-};
+use crate::core::unit::{AllergenIndexValue, DegreeCelsius, FanSpeed, Lux, MicrogramsPerCubicMeter, Percent};
 use crate::device_state::DeviceStateValue;
 
 use crate::core::DeviceConfig;
@@ -230,7 +228,7 @@ fn parse_ha_channel(
             DataPoint::new(
                 DeviceStateValue::FanActivity(
                     channel,
-                    philips_air_purifier_airflow(ha_value, attributes.get("preset_mode").and_then(|v| v.as_str()))?,
+                    philips_air_purifier_speed(ha_value, attributes.get("preset_mode").and_then(|v| v.as_str()))?,
                 ),
                 timestamp,
             )
@@ -259,9 +257,9 @@ fn parse_ha_duration(ha_value: &str, attributes: &HashMap<String, Value>) -> any
     Ok(duration)
 }
 
-fn philips_air_purifier_airflow(ha_value: &str, preset_mode: Option<&str>) -> anyhow::Result<FanAirflow> {
+fn philips_air_purifier_speed(ha_value: &str, preset_mode: Option<&str>) -> anyhow::Result<FanSpeed> {
     if ha_value == "off" {
-        return Ok(FanAirflow::Off);
+        return Ok(FanSpeed::Off);
     }
 
     let fan_speed = match preset_mode {
@@ -271,7 +269,7 @@ fn philips_air_purifier_airflow(ha_value: &str, preset_mode: Option<&str>) -> an
         _ => bail!("Unknown living room air purifier fan speed value: {:?}", preset_mode),
     };
 
-    Ok(FanAirflow::Forward(fan_speed))
+    Ok(fan_speed)
 }
 
 #[derive(Debug, Clone)]
@@ -301,20 +299,14 @@ fn update_comfee_state(
         ComfeeFanUpdate::Powered(on) => state.powered = Some(on),
     }
 
-    match (state.powered, state.fan_speed.clone()) {
+    match (state.powered, state.fan_speed) {
         (Some(false), Some(_)) => {
-            tracing::info!("Comfee fan is powered off, setting airflow to Off");
-            Some(DataPoint::new(DeviceStateValue::FanActivity(channel, FanAirflow::Off), timestamp).into())
+            tracing::info!("Comfee fan is powered off, setting speed to Off");
+            Some(DataPoint::new(DeviceStateValue::FanActivity(channel, FanSpeed::Off), timestamp).into())
         }
         (Some(true), Some(fan_speed)) => {
-            tracing::info!("Comfee fan is powered on, setting airflow to Forward({:?})", fan_speed);
-            Some(
-                DataPoint::new(
-                    DeviceStateValue::FanActivity(channel, FanAirflow::Forward(fan_speed)),
-                    timestamp,
-                )
-                .into(),
-            )
+            tracing::info!("Comfee fan is powered on, setting speed to {:?}", fan_speed);
+            Some(DataPoint::new(DeviceStateValue::FanActivity(channel, fan_speed), timestamp).into())
         }
         _ => None,
     }
@@ -384,7 +376,7 @@ mod tests {
         let power = HaChannel::ComfeeDehumidifierFanPowerState(fan);
         let attributes = HashMap::from([("preset_mode".into(), json!("Medium"))]);
         assert!(parse_ha_channel(&speed, "on", &attributes, t!(now), &mut cache)?.is_none());
-        for (value, expected) in [("off", FanAirflow::Off), ("on", FanAirflow::Forward(FanSpeed::Medium))] {
+        for (value, expected) in [("off", FanSpeed::Off), ("on", FanSpeed::Medium)] {
             let update = parse_ha_channel(&power, value, &HashMap::new(), t!(now), &mut cache)?.unwrap();
             assert_eq!(extract_state_value(update), DeviceStateValue::FanActivity(fan, expected));
         }
@@ -521,48 +513,24 @@ mod tests {
 
     #[test]
     fn maps_philips_air_purifier_presets() {
-        assert_eq!(
-            philips_air_purifier_airflow("on", Some("auto")).unwrap(),
-            FanAirflow::Forward(FanSpeed::Low)
-        );
-        assert_eq!(
-            philips_air_purifier_airflow("on", Some("allergen")).unwrap(),
-            FanAirflow::Forward(FanSpeed::Low)
-        );
-        assert_eq!(
-            philips_air_purifier_airflow("on", Some("bacteria")).unwrap(),
-            FanAirflow::Forward(FanSpeed::Low)
-        );
-        assert_eq!(
-            philips_air_purifier_airflow("on", Some("sleep")).unwrap(),
-            FanAirflow::Forward(FanSpeed::Low)
-        );
-        assert_eq!(
-            philips_air_purifier_airflow("on", Some("speed_1")).unwrap(),
-            FanAirflow::Forward(FanSpeed::Low)
-        );
-        assert_eq!(
-            philips_air_purifier_airflow("on", Some("speed_2")).unwrap(),
-            FanAirflow::Forward(FanSpeed::Medium)
-        );
-        assert_eq!(
-            philips_air_purifier_airflow("on", Some("speed_3")).unwrap(),
-            FanAirflow::Forward(FanSpeed::High)
-        );
-        assert_eq!(
-            philips_air_purifier_airflow("on", Some("turbo")).unwrap(),
-            FanAirflow::Forward(FanSpeed::High)
-        );
+        assert_eq!(philips_air_purifier_speed("on", Some("auto")).unwrap(), FanSpeed::Low);
+        assert_eq!(philips_air_purifier_speed("on", Some("allergen")).unwrap(), FanSpeed::Low);
+        assert_eq!(philips_air_purifier_speed("on", Some("bacteria")).unwrap(), FanSpeed::Low);
+        assert_eq!(philips_air_purifier_speed("on", Some("sleep")).unwrap(), FanSpeed::Low);
+        assert_eq!(philips_air_purifier_speed("on", Some("speed_1")).unwrap(), FanSpeed::Low);
+        assert_eq!(philips_air_purifier_speed("on", Some("speed_2")).unwrap(), FanSpeed::Medium);
+        assert_eq!(philips_air_purifier_speed("on", Some("speed_3")).unwrap(), FanSpeed::High);
+        assert_eq!(philips_air_purifier_speed("on", Some("turbo")).unwrap(), FanSpeed::High);
     }
 
     #[test]
     fn maps_philips_air_purifier_off_without_preset() {
-        assert_eq!(philips_air_purifier_airflow("off", None).unwrap(), FanAirflow::Off);
+        assert_eq!(philips_air_purifier_speed("off", None).unwrap(), FanSpeed::Off);
     }
 
     #[test]
     fn rejects_unknown_philips_air_purifier_preset() {
-        assert!(philips_air_purifier_airflow("on", Some("unknown")).is_err());
+        assert!(philips_air_purifier_speed("on", Some("unknown")).is_err());
     }
 
     #[test]
@@ -581,7 +549,7 @@ mod tests {
 
         assert_eq!(
             extract_state_value(value),
-            DeviceStateValue::FanActivity(FanActivity::LivingRoomAirPurifier, FanAirflow::Forward(FanSpeed::High),)
+            DeviceStateValue::FanActivity(FanActivity::LivingRoomAirPurifier, FanSpeed::High,)
         );
     }
 }

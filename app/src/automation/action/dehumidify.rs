@@ -4,7 +4,6 @@ use crate::{
     core::domain::{HeatingZone, Room, RoomWithWindow},
     core::unit::{
         DegreeCelsius,
-        FanAirflow::Forward,
         FanSpeed::{High, Medium},
     },
     home_state::{DewPoint, FanActivity, HeatingMode, RiskOfMould, TargetHeatingMode, Ventilation},
@@ -41,11 +40,7 @@ impl Rule for Dehumidify {
                 if !should_dehumidify_bedroom(ctx)? {
                     return Ok(RuleResult::Skip);
                 }
-                let speed = if t!(20:00 - 11:00).is_now() {
-                    Forward(Medium)
-                } else {
-                    Forward(High)
-                };
+                let speed = if t!(20:00 - 11:00).is_now() { Medium } else { High };
 
                 Ok(RuleResult::Execute(
                     ControlFan {

@@ -6,7 +6,7 @@ use crate::{
     core::{
         domain::{HeatingZone, RoomWithWindow},
         timeseries::DataPoint,
-        unit::{FanAirflow, FanSpeed, Probability},
+        unit::{FanSpeed, Probability},
     },
     home_state::{HeatingMode, Occupancy, TargetHeatingMode, Ventilation},
     t,
@@ -112,7 +112,7 @@ fn speed_for_couch_occupancy(couch_occupancy: Probability) -> FanSpeed {
 fn control_living_room_air_purifier(speed: FanSpeed) -> ControlFan {
     ControlFan {
         device: Fan::LivingRoomAirPurifier,
-        speed: FanAirflow::Forward(speed),
+        speed,
     }
 }
 
@@ -122,7 +122,7 @@ mod tests {
     use crate::{
         core::{
             timeseries::DataPoint,
-            unit::{FanAirflow, FanSpeed, p},
+            unit::{FanSpeed, p},
         },
         t,
     };
@@ -150,7 +150,7 @@ mod tests {
     fn expected_command(speed: FanSpeed) -> ControlFan {
         ControlFan {
             device: Fan::LivingRoomAirPurifier,
-            speed: FanAirflow::Forward(speed),
+            speed,
         }
     }
 

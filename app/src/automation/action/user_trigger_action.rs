@@ -96,18 +96,12 @@ fn into_command(trigger: &UserTrigger) -> Option<Command> {
 
     match trigger {
         UserTrigger::DevicePower { device, on } => Some(power_command(device, *on)),
-        UserTrigger::FanSpeed { fan, airflow } => {
+        UserTrigger::FanSpeed { fan, speed } => {
             let device = match fan {
                 FanActivity::BedroomDehumidifier => Fan::BedroomDehumidifier,
                 FanActivity::LivingRoomAirPurifier => Fan::LivingRoomAirPurifier,
             };
-            Some(
-                ControlFan {
-                    device,
-                    speed: airflow.clone(),
-                }
-                .into(),
-            )
+            Some(ControlFan { device, speed: *speed }.into())
         }
         UserTrigger::Heating { .. } => {
             tracing::info!("Heating state trigger handled elsewhere, skipping");

@@ -50,7 +50,7 @@ pub enum DeviceStateValue {
     CompletionTime(completion_time::CompletionTime, DateTime),
     EnergySaving(energy_saving::EnergySaving, bool),
     CurrentPowerUsage(current_power_usage::CurrentPowerUsage, Watt),
-    FanActivity(fan_activity::FanActivity, FanAirflow),
+    FanActivity(fan_activity::FanActivity, FanSpeed),
     EffectiveValveOpening(effective_valve_opening::EffectiveValveOpening, Percent),
     ValveOpeningLimit(valve_opening_limit::ValveOpeningLimit, Percent),
     ThermostatHeating(thermostat_heating::ThermostatHeating, bool),

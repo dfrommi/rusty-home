@@ -6,7 +6,7 @@ use r#macro::{EnumVariants, Id};
 use serde::{Deserialize, Serialize};
 
 use crate::core::domain::HeatingZone;
-use crate::core::unit::{DegreeCelsius, FanAirflow};
+use crate::core::unit::{DegreeCelsius, FanSpeed};
 use crate::home_state::FanActivity;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, derive_more::From, derive_more::Display)]
@@ -30,10 +30,22 @@ pub enum OnOffDevice {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UserTrigger {
-    DevicePower { device: OnOffDevice, on: bool },
-    FanSpeed { fan: FanActivity, airflow: FanAirflow },
-    Heating { zone: HeatingZone, request: HeatingRequest },
-    OpenDoor { door: Door },
+    DevicePower {
+        device: OnOffDevice,
+        on: bool,
+    },
+    FanSpeed {
+        fan: FanActivity,
+        #[serde(rename = "airflow")]
+        speed: FanSpeed,
+    },
+    Heating {
+        zone: HeatingZone,
+        request: HeatingRequest,
+    },
+    OpenDoor {
+        door: Door,
+    },
     Remote(RemoteTrigger),
 }
 
@@ -100,6 +112,15 @@ mod serialization {
                 "on": true
             })
         );
+    }
+
+    #[test]
+    fn fan_speed_round_trips_as_a_string() {
+        for speed in ["Off", "Low", "Medium", "High"] {
+            let payload = json!({"type": "fan_speed", "fan": "living_room_air_purifier", "airflow": speed});
+            let trigger: UserTrigger = serde_json::from_value(payload.clone()).unwrap();
+            assert_json_eq!(trigger, payload);
+        }
     }
 
     #[test]

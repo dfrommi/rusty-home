@@ -106,7 +106,7 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
         core::{
             domain::{Radiator, Room},
             range::Range,
-            unit::{FanAirflow, FanSpeed, RateOfChange},
+            unit::{FanSpeed, RateOfChange},
         },
         home_state::{
             AdjustmentDirection, CompletionTime, FanActivity, HeatingSetPoint, Presence, TemperatureChange,
@@ -137,7 +137,7 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
             AdjustmentDirection::MustOff,
         ),
         HomeStateValue::Presence(Presence::LivingRoomCouch, false),
-        HomeStateValue::FanActivity(FanActivity::LivingRoomAirPurifier, FanAirflow::Forward(FanSpeed::Medium)),
+        HomeStateValue::FanActivity(FanActivity::LivingRoomAirPurifier, FanSpeed::Medium),
         HomeStateValue::CompletionTime(
             CompletionTime::WashingMachineEstimated,
             DateTime::from_unix_millis(1797768751262),
@@ -162,6 +162,7 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
             }
             HomeStateValue::HeatingSetPoint(..) => assert_eq!(json, serde_json::json!({"min":19.1,"max":19.5})),
             HomeStateValue::Presence(..) => assert_eq!(json, false),
+            HomeStateValue::FanActivity(..) => assert_eq!(json, "Medium"),
             _ => (),
         }
     }

@@ -1,61 +1,18 @@
 use super::{Accessory, HomekitCommand};
 use crate::{
-    core::unit::{FanAirflow, FanSpeed},
+    core::unit::FanSpeed,
     frontends::homekit::{HomekitCharacteristic, HomekitEvent, HomekitService, HomekitTarget, HomekitTargetConfig},
     home_state::{FanActivity, HomeStateValue},
     trigger::UserTrigger,
 };
 
-const DEHUMIDIFIER_SPEEDS: [FanSpeed; 3] = [FanSpeed::Low, FanSpeed::Medium, FanSpeed::High];
-const MIN_STEP: f64 = 100.0 / DEHUMIDIFIER_SPEEDS.len() as f64;
-
-#[derive(Clone)]
-struct FanStatus {
-    airflow: FanAirflow,
-    last_speed: FanSpeed,
-}
-
-impl FanStatus {
-    fn new() -> Self {
-        Self {
-            airflow: FanAirflow::Off,
-            last_speed: default_speed(),
-        }
-    }
-
-    fn apply_state(&mut self, airflow: FanAirflow) {
-        let airflow = normalize_airflow(&airflow);
-
-        match &airflow {
-            FanAirflow::Forward(speed) => {
-                self.last_speed = speed.clone();
-            }
-            FanAirflow::Off => {}
-        }
-
-        self.airflow = airflow;
-    }
-
-    fn is_active(&self) -> bool {
-        !matches!(self.airflow, FanAirflow::Off)
-    }
-
-    fn current_speed(&self) -> FanSpeed {
-        match &self.airflow {
-            FanAirflow::Forward(speed) => speed.clone(),
-            FanAirflow::Off => self.last_speed.clone(),
-        }
-    }
-
-    fn airflow(&self) -> FanAirflow {
-        self.airflow.clone()
-    }
-}
+const MIN_STEP: f64 = 100.0 / 3.0;
 
 pub struct Fan {
     name: &'static str,
     activity: FanActivity,
-    status: FanStatus,
+    speed: FanSpeed,
+    last_running_speed: FanSpeed,
 }
 
 impl Fan {
@@ -63,7 +20,8 @@ impl Fan {
         Self {
             name,
             activity,
-            status: FanStatus::new(),
+            speed: FanSpeed::Off,
+            last_running_speed: FanSpeed::Low,
         }
     }
 }
@@ -79,11 +37,11 @@ impl Accessory for Fan {
 
     fn export_state(&mut self, state: &HomeStateValue) -> Vec<HomekitEvent> {
         match state {
-            HomeStateValue::FanActivity(activity, airflow) if *activity == self.activity => {
-                self.status.apply_state(airflow.clone());
+            HomeStateValue::FanActivity(activity, speed) if *activity == self.activity => {
+                self.apply_speed(*speed);
 
-                let speed_percent = airflow_to_percent(&self.status.airflow());
-                let active = self.status.is_active();
+                let speed_percent = speed_to_percent(*speed);
+                let active = speed.is_on();
 
                 vec![
                     self.event(HomekitCharacteristic::Active, serde_json::json!(if active { 1 } else { 0 })),
@@ -97,19 +55,9 @@ impl Accessory for Fan {
     fn process_triggers(&mut self, trigger: &HomekitEvent) -> Vec<HomekitCommand> {
         if trigger.target == self.target(HomekitCharacteristic::Active) {
             if let Some(is_on) = value_to_bool(&trigger.value) {
-                let new_airflow = if is_on {
-                    if self.status.is_active() {
-                        self.status.airflow()
-                    } else {
-                        let speed = self.status.current_speed();
-                        FanAirflow::Forward(speed)
-                    }
-                } else {
-                    FanAirflow::Off
-                };
-
+                let speed = if is_on { self.last_running_speed } else { FanSpeed::Off };
                 return self
-                    .command_with_state(new_airflow, CommandPolicy::ImmediateCanceling, true)
+                    .command_with_state(speed, CommandPolicy::ImmediateCanceling)
                     .into_iter()
                     .collect();
             }
@@ -120,16 +68,9 @@ impl Accessory for Fan {
 
         if trigger.target == self.target(HomekitCharacteristic::RotationSpeed) {
             if let Some(percent) = value_to_f64(&trigger.value) {
-                let percent = percent.clamp(0.0, 100.0);
-
-                let new_airflow = if percent <= 0.0 {
-                    FanAirflow::Off
-                } else {
-                    FanAirflow::Forward(percent_to_speed(percent))
-                };
-
+                let speed = percent_to_speed(percent);
                 return self
-                    .command_with_state(new_airflow, CommandPolicy::Debounced, false)
+                    .command_with_state(speed, CommandPolicy::Debounced)
                     .into_iter()
                     .collect();
             }
@@ -154,23 +95,23 @@ impl Fan {
         }
     }
 
-    fn command_with_state(
-        &mut self,
-        airflow: FanAirflow,
-        policy: CommandPolicy,
-        emit_unchanged: bool,
-    ) -> Option<HomekitCommand> {
-        let airflow = normalize_airflow(&airflow);
+    fn apply_speed(&mut self, speed: FanSpeed) {
+        self.speed = speed;
+        if speed.is_on() {
+            self.last_running_speed = speed;
+        }
+    }
 
-        if !emit_unchanged && airflow == self.status.airflow() {
+    fn command_with_state(&mut self, speed: FanSpeed, policy: CommandPolicy) -> Option<HomekitCommand> {
+        if matches!(policy, CommandPolicy::Debounced) && speed == self.speed {
             return None;
         }
 
-        self.status.apply_state(airflow.clone());
+        self.apply_speed(speed);
 
         let trigger = UserTrigger::FanSpeed {
             fan: self.activity,
-            airflow,
+            speed,
         };
 
         Some(match policy {
@@ -189,60 +130,24 @@ enum CommandPolicy {
     ImmediateCanceling,
 }
 
-fn default_speed() -> FanSpeed {
-    DEHUMIDIFIER_SPEEDS.first().cloned().unwrap_or(FanSpeed::Low)
-}
-
-fn normalize_airflow(airflow: &FanAirflow) -> FanAirflow {
-    match airflow {
-        FanAirflow::Off => FanAirflow::Off,
-        FanAirflow::Forward(speed) => FanAirflow::Forward(normalize_speed(speed)),
+fn speed_to_percent(speed: FanSpeed) -> f64 {
+    match speed {
+        FanSpeed::Off => 0.0,
+        FanSpeed::Low => MIN_STEP,
+        FanSpeed::Medium => 2.0 * MIN_STEP,
+        FanSpeed::High => 100.0,
     }
-}
-
-fn normalize_speed(speed: &FanSpeed) -> FanSpeed {
-    if DEHUMIDIFIER_SPEEDS.iter().any(|candidate| candidate == speed) {
-        return speed.clone();
-    }
-
-    let target = speed_rank(speed);
-    DEHUMIDIFIER_SPEEDS
-        .iter()
-        .min_by_key(|candidate| (speed_rank(candidate) - target).abs())
-        .cloned()
-        .unwrap_or_else(default_speed)
-}
-
-fn airflow_to_percent(airflow: &FanAirflow) -> f64 {
-    match airflow {
-        FanAirflow::Off => 0.0,
-        FanAirflow::Forward(speed) => speed_to_percent(speed),
-    }
-}
-
-fn speed_to_percent(speed: &FanSpeed) -> f64 {
-    let speed = normalize_speed(speed);
-    let index = DEHUMIDIFIER_SPEEDS
-        .iter()
-        .position(|candidate| candidate == &speed)
-        .unwrap_or(0);
-
-    (index as f64 + 1.0) * MIN_STEP
 }
 
 fn percent_to_speed(percent: f64) -> FanSpeed {
-    let ratio = (percent / 100.0).clamp(0.0, 1.0);
-    let raw_index = (ratio * DEHUMIDIFIER_SPEEDS.len() as f64).ceil() as usize;
-    let index = raw_index.saturating_sub(1).min(DEHUMIDIFIER_SPEEDS.len() - 1);
-
-    DEHUMIDIFIER_SPEEDS[index].clone()
-}
-
-fn speed_rank(speed: &FanSpeed) -> i32 {
-    match speed {
-        FanSpeed::Low => 1,
-        FanSpeed::Medium => 2,
-        FanSpeed::High => 3,
+    if percent <= 0.0 {
+        FanSpeed::Off
+    } else if percent <= MIN_STEP {
+        FanSpeed::Low
+    } else if percent <= 2.0 * MIN_STEP {
+        FanSpeed::Medium
+    } else {
+        FanSpeed::High
     }
 }
 
@@ -265,4 +170,40 @@ fn value_to_f64(value: &serde_json::Value) -> Option<f64> {
         .as_f64()
         .or_else(|| value.as_i64().map(|v| v as f64))
         .or_else(|| value.as_str().and_then(|raw| raw.parse::<f64>().ok()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_on_restores_the_last_running_speed() {
+        let activity = FanActivity::BedroomDehumidifier;
+        let mut fan = Fan::new("test", activity);
+        for speed in [FanSpeed::High, FanSpeed::Off] {
+            fan.export_state(&HomeStateValue::FanActivity(activity, speed));
+        }
+        let on = fan.event(HomekitCharacteristic::Active, serde_json::json!(1));
+        let commands = fan.process_triggers(&on);
+        assert!(matches!(
+            commands.as_slice(),
+            [HomekitCommand {
+                trigger: UserTrigger::FanSpeed {
+                    speed: FanSpeed::High,
+                    ..
+                },
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn rotation_speed_round_trips_at_each_step() {
+        for speed in [FanSpeed::Off, FanSpeed::Low, FanSpeed::Medium, FanSpeed::High] {
+            assert_eq!(percent_to_speed(speed_to_percent(speed)), speed);
+        }
+        assert_eq!(percent_to_speed(1.0), FanSpeed::Low);
+        assert_eq!(percent_to_speed(34.0), FanSpeed::Medium);
+        assert_eq!(percent_to_speed(67.0), FanSpeed::High);
+    }
 }

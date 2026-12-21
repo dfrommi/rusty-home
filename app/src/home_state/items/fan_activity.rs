@@ -1,7 +1,7 @@
 use r#macro::{EnumVariants, Id};
 
 use crate::{
-    core::unit::FanAirflow,
+    core::unit::FanSpeed,
     home_state::calc::{DerivedStateProvider, StateCalculationContext},
 };
 
@@ -26,8 +26,8 @@ pub enum FanActivity {
 
 pub struct FanActivityStateProvider;
 
-impl DerivedStateProvider<FanActivity, FanAirflow> for FanActivityStateProvider {
-    fn calculate_current(&self, id: FanActivity, ctx: &StateCalculationContext) -> Option<FanAirflow> {
+impl DerivedStateProvider<FanActivity, FanSpeed> for FanActivityStateProvider {
+    fn calculate_current(&self, id: FanActivity, ctx: &StateCalculationContext) -> Option<FanSpeed> {
         use crate::device_state::FanActivity as DeviceFanActivity;
 
         ctx.device_state(match id {

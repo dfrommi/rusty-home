@@ -2,7 +2,7 @@ use r#macro::{EnumVariants, Id};
 
 use super::{Rule, RuleEvaluationContext, RuleResult};
 use crate::command::{ControlFan, Fan, PowerToggle, SetPower};
-use crate::core::unit::FanAirflow;
+use crate::core::unit::FanSpeed;
 use crate::t;
 use crate::trigger::{DualButtonPress, RemoteTrigger, RemoteTriggerTarget, UserTrigger, UserTriggerTarget};
 
@@ -48,7 +48,7 @@ impl Rule for RemoteTurnOff {
             RemoteTurnOff::BedroomDehumidifier => Ok(RuleResult::ExecuteTrigger(
                 ControlFan {
                     device: Fan::BedroomDehumidifier,
-                    speed: FanAirflow::Off,
+                    speed: FanSpeed::Off,
                 }
                 .into(),
                 trigger.id.clone(),

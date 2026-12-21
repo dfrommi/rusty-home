@@ -8,6 +8,7 @@ pub enum Temperature {
     RoomOfRequirements,
     Bedroom,
     BedroomAirPurifier,
+    BedroomDehumidifier,
     BedroomOuterWall,
     Kitchen,
     KitchenOuterWall,

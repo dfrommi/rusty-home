@@ -465,6 +465,35 @@ mod tests {
     }
 
     #[test]
+    fn bedroom_dehumidifier_reports_appliance_climate_separately() {
+        let config = DeviceConfig::new(&config::default_ha_state_config());
+        for (entity, value, expected) in [
+            (
+                "sensor.dehumidifier_34e8_temperature",
+                "16.0",
+                DeviceStateValue::Temperature(Temperature::BedroomDehumidifier, DegreeCelsius(16.0)),
+            ),
+            (
+                "sensor.dehumidifier_34e8_humidity",
+                "72",
+                DeviceStateValue::RelativeHumidity(RelativeHumidity::BedroomDehumidifier, Percent(72.0)),
+            ),
+        ] {
+            let channels = config.get_optional(entity).unwrap();
+            let mut event = state_event(entity, StateValue::Available(value.into()));
+            event.last_changed = event.last_updated - t!(5 minutes);
+            let items = parse_configured_channels(entity, channels, &event, &mut HashMap::new());
+            assert_eq!(state_values(&items), vec![expected]);
+            assert!(
+                items
+                    .iter()
+                    .any(|item| matches!(item, IncomingData::StateValue(dp) if dp.timestamp == event.last_changed))
+            );
+            assert_eq!(availabilities(&items)[0].last_seen, event.last_updated);
+        }
+    }
+
+    #[test]
     fn unavailable_configured_state_emits_availability_only() {
         let event = state_event("sensor.test", StateValue::Unavailable);
 

@@ -40,6 +40,10 @@ pub fn default_ha_state_config() -> Vec<(&'static str, HaChannel)> {
             "sensor.zhimi_de_974125313_rmb1_temperature_p_3_7",
             HaChannel::Temperature(Temperature::BedroomAirPurifier),
         ),
+        (
+            "sensor.dehumidifier_34e8_temperature",
+            HaChannel::Temperature(Temperature::BedroomDehumidifier),
+        ),
         ("sensor.home_temperature", HaChannel::Temperature(Temperature::Outside)),
         //
         // HUMIDITY
@@ -47,6 +51,10 @@ pub fn default_ha_state_config() -> Vec<(&'static str, HaChannel)> {
         (
             "sensor.zhimi_de_974125313_rmb1_relative_humidity_p_3_1",
             HaChannel::RelativeHumidity(RelativeHumidity::BedroomAirPurifier),
+        ),
+        (
+            "sensor.dehumidifier_34e8_humidity",
+            HaChannel::RelativeHumidity(RelativeHumidity::BedroomDehumidifier),
         ),
         (
             "sensor.home_relative_humidity",

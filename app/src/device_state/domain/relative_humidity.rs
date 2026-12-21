@@ -9,6 +9,7 @@ pub enum RelativeHumidity {
     RoomOfRequirements,
     Bedroom,
     BedroomAirPurifier,
+    BedroomDehumidifier,
     BedroomOuterWall,
     Kitchen,
     KitchenOuterWall,

@@ -4,7 +4,7 @@ This page records the physical behavior, observations, control problems, and app
 
 ## Physical setup and observed TRV behavior
 
-The apartment has six radiators: two in the living room, and one each in the bedroom, kitchen, Room of Requirements, and bathroom. The two living-room radiators share one heating zone. Each radiator has a Sonoff TRV and a temperature sensor mounted on its surface. Room temperature comes from Tado in the living room, bedroom, and study; Zigbee sensors in the kitchen; and bathroom sensors in the bathroom.
+The apartment has six radiators: two in the living room, and one each in the bedroom, kitchen, Room of Requirements, and bathroom. The two living-room radiators share one heating zone. Each radiator has a Sonoff TRV and a temperature sensor mounted on its surface. Room temperature comes from Tado in the living room and study, a Zigbee sensor in the kitchen, and bathroom sensors in the bathroom. For the bedroom, `app/src/home_state/items/temperature.rs` combines the bed sensor (75%) and Tado (25%) by inverse distance. The bedroom TRV receives this same estimate.
 
 **Observed on this installation:** the TRV behaves as a binary relay. It opens or closes; it does not provide PID control or a continuously variable valve position. Its opening setting limits how far open the valve goes when it is on. It does not directly command a position between open and closed. The app supplies room temperature to the TRV; the TRV's own local temperature reading is unreliable. A silent fallback to that local sensor would make the reported heating activity misleading.
 

@@ -81,6 +81,12 @@ The averaging window has drifted over time (an earlier decision used 6 h for the
 bedroom's larger thermal mass); the code now uses τ = 1 h over a 3 h window, with a
 TODO to adapt the window seasonally (longer in summer, shorter in winter).
 
+### Bedroom dehumidifier feedback
+
+The bedroom rule in `app/src/automation/action/dehumidify.rs` uses room dew point, not the appliance display. It combines Tado humidity with the [weighted bedroom temperature](heating-control.md#physical-setup-and-observed-trv-behavior). The outer-wall sensor is a separate measurement affected by [the appliance airflow](apartment.md#dehumidification).
+
+`app/src/device_state/adapter/homeassistant/mod.rs` combines power state and fan preset. Fan activity does not prove compressor operation or moisture removal. The rule checks whether the current nonzero fan speed has lasted **more than 30 minutes**. A speed change resets that timer without ending the run. This is not a hard limit on total runtime. See [recorded runs](apartment.md#recorded-runs-and-moisture-changes).
+
 ## 3. Known issues / calibration TODOs
 
 - **Fixed dew-point threshold in the bedroom dehumidify rule is temperature-dependent.**

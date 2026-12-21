@@ -8,6 +8,8 @@ Read this before using historical state or estimation helpers in calculations an
 
 An elapsed-time check therefore measures the duration of the stored state, not sensor freshness. Device-state storage can also suppress changes within a measurement's minimum storage delta; use [availability](device-state.md) for receipt freshness.
 
+For SQLite change history, order each series by `timestamp_us`, then `id` to resolve ties. The interval between changes describes the recorded state, not necessarily the physical duration. Sparse history alone cannot distinguish an unchanged state from missed transitions during an outage.
+
 Source: `app/src/core/timeseries/dataframe.rs`, `app/src/home_state/calc/context.rs`.
 
 ## Serialization

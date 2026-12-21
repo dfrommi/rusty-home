@@ -74,6 +74,22 @@ See [local thermal comfort](thermal-comfort.md) for hypotheses and measurements,
 - An active dehumidifier is used in the bathroom. After a shower or bath, the resident opens the bedroom window because it is the closest window.
 - Winter condensation forms on window glass. It is worst in the bedroom and least in the kitchen. It also occurs on the group-1 south-facing windows; the group-2 and group-3 windows have never had condensation, according to the resident. The resident suspects bedroom occupancy during sleep contributes to bedroom condensation, but this has not been measured.
 
+### Dehumidification
+
+**Resident preferences, 14 December 2026 (not control rules):** The bathroom unit should run during bathing to remove moisture as it accumulates. The bedroom unit should start when the bedroom is empty. A short visit need not interrupt drying, but the unit should stop if someone stays. The resident specified no duration. Neither an apartment-wide presence signal nor the heating sleep mode establishes bedroom vacancy. The resident wants to verify runs afterwards without noticing them in person.
+
+**Resident observations, same date:** The bedroom unit blows directly onto the outer-wall sensor (`bedroom/temp_sensor_outer_wall`). Its reports describe local conditions, not independent evidence of room drying or corner surface temperature. The recovery time is unknown. The resident suspected long runs and recalled the unit still running with about 50% RH on its display. This was a local reading, not a target or a requested stop threshold. See [what the fan reports measure](calculations.md#bedroom-dehumidifier-feedback).
+
+#### Recorded runs and moisture changes
+
+A retrospective review of a Rusty Home SQLite backup covered 1 October through 14 December 2026 (partial final day). It counted each complete Off → nonzero speed → Off interval in `fan_activity/bedroom_dehumidifier`, ordered by timestamp and ID. The 94 intervals had a median duration of 19.7 minutes. Five exceeded 31 minutes; the longest lasted 49.5 minutes. No later speed change explained these overruns. The backup had no decision trace to establish the cause.
+
+For 52 runs, Tado temperature and humidity readings were at most 15 minutes old at start, stop and 55 minutes after stop. The bedroom window was last reported closed within a day before start, with no opening reported through follow-up. Relative to start, the median paired change in **Tado-only** dew point was −0.74 °C at stop and −0.33 °C at follow-up. This suggests a partial rebound. Sparse reports can hide changes. The comparison does not establish cause or an optimal runtime.
+
+#### Bathroom plug history
+
+In the same backup and period, `bathroom/dehumidifier_plug` had 148 switch records, no new watt readings and 964 cumulative energy records. The counter advanced 9.65 kWh from the last pre-period record without a recorded decrease. The last stored power reading (0.4 W on 31 January 2026) does not represent average load during the review. The records do not identify the cause or establish consumption per run. These readings belong to the bathroom unit only.
+
 ## Summer heat
 
 - The apartment overheats. The Room of Requirements is affected most, followed by the living room. During longer heat waves, the bedroom also becomes too hot and disrupts sleep. Room temperature can approach 30 °C.

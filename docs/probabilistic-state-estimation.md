@@ -93,7 +93,7 @@ Where:
 - `w₁, w₂, ...` — weights that control how strongly each feature pushes the probability up or down
 - `f₁, f₂, ...` — engineered features (e.g., `weighted_aged_sum`)
 
-**Training:** You provide labeled examples — "this feature value should produce probability p" — and fit the weights using linear regression on the logit-transformed targets. The logit transform linearizes the sigmoid so ordinary linear regression applies.
+**Calibration versus training:** For specified probabilities strictly between 0 and 1, you can fit a line to the log-odds of the targets. For observed binary outcomes, fit logistic regression directly. The logit is undefined at 0 and 1.
 
 ---
 
@@ -115,7 +115,7 @@ This is a subtle but important point that often causes confusion.
 
 ## Training Labels: Geometric Consistency
 
-When training a single-feature logistic regression model, the feature must be **monotone** with respect to the labels. This is easy to violate.
+A single-feature logistic regression can learn from noisy or conflicting labels. Its **predicted probability** increases with the feature for a positive coefficient, decreases for a negative one, and stays constant for zero.
 
 **Example of the trap:**
 
@@ -125,9 +125,9 @@ You define two scenarios:
 - "Just arrived" (absent for an hour, present for 3 minutes) → label: 0.7 (should be high)
 - "Just left" (present for an hour, absent for 3 minutes) → label: 0.2 (should be low)
 
-This seems intuitive. But the feature value for "just left" is actually **much higher** than "just arrived" — there's an hour of presence in the history. So you've asked the model to assign 0.7 to a small feature and 0.2 to a large feature. A monotone sigmoid cannot do this.
+This seems intuitive. But the feature value for "just left" is actually **much higher** than "just arrived" — there's an hour of presence in the history. So you've asked the model to assign 0.7 to a small feature and 0.2 to a large feature. A decreasing sigmoid can match both targets, but then more accumulated presence always predicts a lower probability. If recent arrival matters, add a feature that distinguishes arrival from departure.
 
-**The constraint:** With a single monotone feature, labels must be strictly consistent with the feature ordering. If scenario A has a higher feature value than scenario B, then `label(A) > label(B)`.
+**Exact targets:** To match several target probabilities between 0 and 1 exactly, their log-odds must lie on one straight line against the feature. Training on observations does not require an exact fit.
 
 ---
 
@@ -159,7 +159,7 @@ A single short-lived false reading barely dents the integral. A brief true spike
 
 **Choosing tau:** if you care about presence over a window of N minutes, use tau ≈ N/2 to N minutes. Data older than ~3×tau contributes less than 5% of its original weight.
 
-**Deriving consistent training labels:** the two user-specified probability anchors (e.g., "20% density → 0.2, 90% density → 0.8") directly determine the slope of the logistic model. Use those two anchor feature values to compute `w = (logit(p₂) − logit(p₁)) / (f₂ − f₁)` and then back-compute what probabilities all other training scenarios should receive. This ensures the regression fits perfectly at the anchors.
+**Setting a curve from two anchors:** the two user-specified probability anchors (e.g., "20% density → 0.2, 90% density → 0.8") directly determine the slope of the logistic model. Use those two anchor feature values to compute `w = (logit(p₂) − logit(p₁)) / (f₂ − f₁)` and set the intercept to `logit(p₁) − w × f₁`. Check the resulting predictions against independent observations.
 
 **Saturation is natural and expected.** With small tau, "present for 3 minutes" and "present for an hour" produce very similar feature values. The model saturates — both give high probability. This is the intended behavior when you only care about recency.
 
@@ -210,8 +210,8 @@ The general pattern: **engineer a feature that directly captures what you care a
 | **Prior** | Log-odds baseline; sets the "background" probability when all features are zero |
 | **Weight** | How strongly a feature changes the log-odds; must be retrained when feature scale changes |
 | **Tau coupling** | Changing tau changes feature scale → always retrain weights after changing tau |
-| **Monotone constraint** | Single-feature logistic regression requires labels to be consistent with feature ordering |
+| **Monotone constraint** | Predictions are monotone in a single feature; observed labels need not be |
 | **Integration blindness** | Accumulated-sum features cannot distinguish continuous from intermittent patterns |
 | **Small tau = density estimator** | With small tau, weighted_aged_sum measures recent density; saturation is natural and expected |
-| **Consistent labels** | Derive labels from two anchor points via the implied slope, not from intuition alone |
+| **Calibration anchors** | Two distinct feature values and their target probabilities determine the curve, not the observed labels |
 | **Fulfilled since** | Alternative feature that captures duration of unbroken streak; enables continuity detection |

@@ -18,7 +18,3 @@ Cross-cutting infrastructure services. Separate crate at `lib/infrastructure/`.
 A full queue drops the **incoming** event for that subscriber only. It logs an error and increments the OTLP `event_queue_overflow` counter with the `subscriber` label. The receiver can still consume the backlog and subsequent events. Sending to a closed receiver logs a separate error. After the last publisher drops, the receiver drains queued events before returning `None`.
 
 Queues absorb temporary lag; they do not guarantee processing or survive restart. Capacities are message counts, not byte limits. [Home state](home-state.md), [automation](commands-and-automation.md), [HomeKit](homekit.md), and the [thermostat ACL](acl.md) reconcile current state. This does not recover every transient change. Metric gaps are acceptable; a stalled exporter must not block control.
-
-To check downstream client subscriptions and command routing, start an isolated local broker (for example, `mosquitto -p 18883`). Run `RUSTY_HOME_TEST_MQTT_PORT=18883 cargo test cloned_clients_receive_independent_typed_events -- --ignored`. This test publishes synthetic messages under `test/` on loopback.
-
-Run `cargo test -p infrastructure --test mqtt -- --ignored` for the isolated Mosquitto tests. Each test requires Docker and binds a random loopback port.

@@ -13,6 +13,12 @@ Two input paths converge on home-state calculation, which drives automation and 
 
 Priority, command-state classification, deduplication, and default-command behavior are defined in [commands and automation](commands-and-automation.md). Physical state mappings and command target mappings are independent.
 
+## SQLite series catalog
+
+After both state repositories register their tags, `app/src/series_catalog.rs` synchronizes `series_catalog` in one transaction. Join on `(channel, name)` and filter `dataset` to `device_state` or `home_state`. `active` means the current application defines the series, not that it has recent data.
+
+`value_type` is the declared Rust payload type from `StateEnumDerive`, not the SQLite storage type or a unit. For example, a device set point is `DegreeCelsius` and a home set point is `Range<DegreeCelsius>`. The catalog describes the whole payload, not individual JSON fields. Retired series retain their last known type. It is NULL if the series retired before the first sync.
+
 ## Composition and source map
 
 The composition root is `app/src/main.rs`. `app/src/runtime.rs` supervises the application tasks. See [context and Rust module structure](module-structure.md) for wiring conventions.

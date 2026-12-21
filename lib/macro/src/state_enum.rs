@@ -94,6 +94,7 @@ fn generate_enum_impl(enum_name: &syn::Ident, variants: &[syn::Variant]) -> Toke
 
 fn generate_id_enum(enum_name: &syn::Ident, id_enum_name: &syn::Ident, variants: &[syn::Variant]) -> TokenStream2 {
     let mut id_variants = Vec::new();
+    let mut value_type_names = Vec::new();
     let mut item_to_id_impls = Vec::new();
 
     let from_ref_matches = variants.iter().map(|variant| {
@@ -111,6 +112,9 @@ fn generate_id_enum(enum_name: &syn::Ident, id_enum_name: &syn::Ident, variants:
 
             let id_type = &fields.unnamed[0].ty;
 
+            let value_type = &fields.unnamed[1].ty;
+            let name = quote!(#value_type).to_string().replace(' ', "");
+            value_type_names.push(quote! { Self::#variant_name(_) => #name });
             id_variants.push(quote! { #variant_name(#id_type) });
 
             item_to_id_impls.push(quote! {
@@ -140,6 +144,14 @@ fn generate_id_enum(enum_name: &syn::Ident, id_enum_name: &syn::Ident, variants:
         #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, r#macro::IdDelegation, r#macro::EnumVariants)]
         pub enum #id_enum_name {
             #(#id_variants),*
+        }
+
+        impl #id_enum_name {
+            pub fn value_type_name(&self) -> &'static str {
+                match self {
+                    #(#value_type_names),*
+                }
+            }
         }
 
         impl From<#enum_name> for #id_enum_name {

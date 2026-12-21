@@ -19,6 +19,7 @@ mod frontends;
 mod home_state;
 mod observability;
 mod runtime;
+mod series_catalog;
 mod settings;
 mod trigger;
 
@@ -90,6 +91,8 @@ pub async fn main() -> anyhow::Result<()> {
         home_changes_tx,
         temperatures_tx,
     )?;
+
+    series_catalog::sync(&mut *infrastructure.sqlite_database.for_writing()?)?;
 
     let command_module = CommandModule::new(tasmota, z2m.clone(), lgtv, ha.clone(), &settings.nuki, thermostat_client);
 

@@ -74,6 +74,16 @@ COPY (
     FROM src.energy_reading ORDER BY timestamp_us, id
 ) TO 'energy_reading.parquet' (FORMAT parquet, COMPRESSION zstd);
 
+-- Older snapshots predate the feedback frontend. Keep the export schema stable.
+SET VARIABLE feedback_source = CASE WHEN EXISTS (
+    SELECT 1 FROM information_schema.tables WHERE table_catalog = 'src' AND table_name = 'feedback'
+) THEN 'SELECT * FROM src.feedback'
+  ELSE 'SELECT NULL::BIGINT AS id, NULL::BIGINT AS recorded_at_us, NULL::VARCHAR AS sender, NULL::VARCHAR AS text WHERE false' END;
+COPY (
+    SELECT id, make_timestamptz(recorded_at_us) AS recorded_at, sender, text
+    FROM query(getvariable('feedback_source')) ORDER BY recorded_at_us, id
+) TO 'feedback.parquet' (FORMAT parquet, COMPRESSION zstd);
+
 COPY (
     SELECT id, make_timestamptz(timestamp_us) AS timestamp,
            json_extract_string(trigger, '$.type') AS trigger_type, trigger AS trigger_json,

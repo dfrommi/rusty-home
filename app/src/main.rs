@@ -122,10 +122,11 @@ pub async fn main() -> anyhow::Result<()> {
         device_state_module.client(),
     );
 
+    let feedback = frontends::feedback::Feedback::new(infrastructure.sqlite_database.clone())?;
     let http_server_exec = async move {
         settings
             .http_server
-            .run_server(move || vec![energy_meter.new_web_service()])
+            .run_server(move || vec![energy_meter.new_web_service(), feedback.new_web_service()])
             .await
             .expect("HTTP server execution failed");
     };

@@ -69,37 +69,14 @@ pub enum Radiator {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use std::{
-        collections::HashMap,
-        fs,
-        path::PathBuf,
-        sync::atomic::{AtomicU64, Ordering},
-    };
-
+    use crate::frontends::tests::test_database;
     use infrastructure::event_channel;
     use rusqlite::params;
+    use std::collections::HashMap;
 
     use crate::core::time::DateTime;
 
     use super::*;
-
-    pub struct TestDatabaseFile(PathBuf);
-
-    impl Drop for TestDatabaseFile {
-        fn drop(&mut self) {
-            let _ = fs::remove_file(&self.0);
-        }
-    }
-
-    pub fn test_database() -> anyhow::Result<(TestDatabaseFile, SQLiteDatabase)> {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("rusty-home-energy-{}-{id}.sqlite", std::process::id()));
-        fs::File::create_new(&path)?;
-        let file = TestDatabaseFile(path);
-        let db = SQLiteDatabase::open(&file.0)?;
-        Ok((file, db))
-    }
 
     pub fn seed_heating_readings(db: &SQLiteDatabase, rows: &[(&str, f64, &str, bool)]) -> anyhow::Result<()> {
         let connection = db.for_writing()?;

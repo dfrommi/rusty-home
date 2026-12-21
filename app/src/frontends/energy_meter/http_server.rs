@@ -62,6 +62,7 @@ async fn handle_heating_reading(
 }
 #[cfg(test)]
 mod tests {
+    use crate::frontends::tests::test_database;
     use actix_web::{App, http::StatusCode, test};
     use anyhow::Context as _;
     use infrastructure::event_channel;
@@ -69,10 +70,7 @@ mod tests {
 
     use crate::{
         core::time::DateTime,
-        frontends::energy_meter::{
-            EnergyMeter, EnergyReading, Radiator,
-            tests::{seed_heating_readings, test_database},
-        },
+        frontends::energy_meter::{EnergyMeter, EnergyReading, Radiator, tests::seed_heating_readings},
     };
 
     #[actix_web::test]

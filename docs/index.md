@@ -27,6 +27,7 @@ Use the [glossary](../GLOSSARY.md) for canonical terminology: **context** means 
 | [HomeKit](homekit.md) | Exposing sensors or controls in Apple Home | Accessory registration, state export, and trigger policies |
 | [Triggers](triggers.md) | Changing user overrides or trigger lifecycle | Activity, execution start, expiry, and target mapping |
 | [Remotes](remotes.md) | Integrating remote-control actions | Zigbee action input and trigger flow |
+| [Resident feedback](feedback.md) | Recording free-text observations | HTTP submission, recording time and SQLite storage |
 | [Energy meters](energy-meter.md) | Changing manual radiator readings | Yearly readings, cumulative values, and startup publishing |
 
 ## Shared implementation constraints

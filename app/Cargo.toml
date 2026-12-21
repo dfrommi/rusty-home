@@ -9,7 +9,6 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 tokio = { workspace = true }
-tokio-stream = { workspace = true }
 futures = { workspace = true }
 rayon = { workspace = true }
 derive_more = { workspace = true }
@@ -24,8 +23,6 @@ moka = { workspace = true }
 config = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
-
-cached = { workspace = true }
 
 actix-web = { workspace = true }
 
@@ -43,6 +40,5 @@ assert-json-diff = { workspace = true }
 mockito = { workspace = true }
 
 linfa = { workspace = true }
-linfa-logistic = { workspace = true }
 linfa-linear = { workspace = true }
 ndarray = { workspace = true }

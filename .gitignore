@@ -23,3 +23,13 @@ Cargo.lock
 
 *.stderr
 !lib/macro/tests/ui/*.stderr
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Local SQLite databases and sidecars
+/*.sqlite
+/*.sqlite-wal
+/*.sqlite-shm
+/*.sqlite-journal

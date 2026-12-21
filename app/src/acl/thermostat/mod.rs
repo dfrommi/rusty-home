@@ -63,11 +63,6 @@ impl ThermostatModule {
 }
 
 impl ThermostatClient {
-    #[allow(dead_code)]
-    pub async fn current_state(&self, radiator: Radiator) -> Option<ThermostatReport> {
-        self.service.current_state(radiator).await
-    }
-
     pub async fn is_reflected(&self, radiator: Radiator, target: &ThermostatTarget) -> anyhow::Result<bool> {
         self.service.is_reflected(radiator, target).await
     }

@@ -1,7 +1,6 @@
 mod enum_variants;
 mod id_item;
 mod state_enum;
-mod state_trace;
 
 use proc_macro::TokenStream;
 

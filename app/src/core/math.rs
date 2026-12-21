@@ -10,7 +10,7 @@ use crate::{
 pub trait DataFrameStatsExt<T: Clone> {
     fn weighted_aged_sum(&self, tau: Duration, interpolator: impl Interpolator<T>) -> f64;
     fn weighted_aged_mean(&self, tau: Duration, interpolator: impl Interpolator<T>) -> f64;
-    #[allow(dead_code)]
+    #[cfg(test)]
     fn average(&self) -> f64;
 }
 
@@ -28,6 +28,7 @@ where
         if total_weight != 0.0 { sum / total_weight } else { 0.0 }
     }
 
+    #[cfg(test)]
     fn average(&self) -> f64 {
         let (sum, weight) = integrate(self, |start, end| {
             let a: f64 = start.value.clone().into();
@@ -106,11 +107,11 @@ where
     _marker: std::marker::PhantomData<T>,
 }
 
-#[allow(dead_code)]
 impl<T> Sigmoid<T>
 where
     T: Into<f64> + From<f64>,
 {
+    #[cfg(test)]
     pub fn from_example(c1: (Probability, T), c2: (Probability, T)) -> Self {
         let x1: f64 = c1.1.into();
         let x2: f64 = c2.1.into();
@@ -142,6 +143,7 @@ where
         sigmoid((x - self.center) / self.k)
     }
 
+    #[cfg(test)]
     pub fn inverse(&self, p: Probability) -> T {
         let x = self.k * logit(p) + self.center;
         T::from(x)

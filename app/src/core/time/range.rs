@@ -47,6 +47,7 @@ impl DailyTimeRange {
         }
     }
 
+    #[cfg(test)]
     pub fn duration(&self) -> Duration {
         let d = if self.end >= self.start {
             self.end.delegate.signed_duration_since(self.start.delegate)
@@ -56,13 +57,6 @@ impl DailyTimeRange {
         };
 
         Duration::new(d)
-    }
-
-    pub fn next_end(&self) -> DateTime {
-        let now = t!(now);
-        let end = now.at(self.end);
-
-        if end >= now { end } else { end.on_next_day() }
     }
 
     pub fn active(&self) -> Option<DateTimeRange> {

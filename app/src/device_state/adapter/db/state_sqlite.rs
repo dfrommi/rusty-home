@@ -99,7 +99,7 @@ impl SQLiteDeviceStateRepository {
         self.get_latest_for_device_at_or_before(connection, id, Some(DateTime::now()))
     }
 
-    /// Get the latest row including future timestamps, for parity with PostgreSQL save decisions.
+    /// Get the latest row including future timestamps.
     pub fn get_latest_for_device_for_save(
         &self,
         connection: &Connection,

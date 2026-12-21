@@ -23,7 +23,6 @@ derive_more = { version = "2", features = [
 
 #Async dependencies
 tokio = { version = "1", features = ["full"] }
-tokio-stream = "0.1"
 futures = "*"
 rayon = "1"
 
@@ -70,7 +69,6 @@ mockito = "1"
 rand = "0.8"
 
 linfa = "0.8"
-linfa-logistic = "0.8"
 linfa-linear = "0.8"
 #Needs to be aligned with linfa and linfa-linear
 ndarray = "0.16.1"

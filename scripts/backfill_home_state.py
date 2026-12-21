@@ -38,6 +38,13 @@ CREATE INDEX home_state_tag_timestamp_id_idx
 """
 
 ROOMS = {"bathroom", "bedroom", "kitchen", "living_room", "room_of_requirements"}
+RADIATORS = (ROOMS - {"living_room"}) | {"living_room_big", "living_room_small"}
+OPENED_ROOMS = {
+    "bedroom_window": "bedroom",
+    "kitchen_window": "kitchen",
+    "living_room_window_or_door": "living_room",
+    "room_of_requirements_window": "room_of_requirements",
+}
 BOOLEAN = set(
     """cold_air_coming_in energy_saving heating_active heating_enabled heating_permitted
     heating_required is_running opened power_available presence resident
@@ -131,6 +138,17 @@ def export(url, start, end):
 
 
 def tag(channel, name):
+    # b4263e11 renamed room aggregates. The other OpenedArea variants were
+    # single thermostat contacts moved from Opened in 1faf59ed.
+    if channel == "opened_area":
+        if name in OPENED_ROOMS:
+            return "opened", "room::" + OPENED_ROOMS[name]
+        if "thermostat" in name:
+            return "opened", name
+    # 1d39026e grouped scalar set points under Radiator. Bare heating_demand
+    # also includes Danfoss PI demand, not just Sonoff valve opening.
+    if channel == "set_point" and name in RADIATORS:
+        name = "radiator::" + name
     # 8e6fdcbe, 1d39026e, d4c77ebf: room and heating-zone identifiers diverged.
     if channel == "powered":
         return "power_available", name
@@ -163,7 +181,11 @@ def tag(channel, name):
         return "valve_opening", field + "::" + radiator
     if channel == "heating_demand_limit_max" and kind == "current":
         return "valve_opening", "configured::" + radiator
-    if channel == "target_heating_demand" and kind == "control_and_observe":
+    # adcb1876 kept the combined demand calculation, not the parallel PID output.
+    if channel == "target_heating_demand" and kind in (
+        "by_radiator_temperature",
+        "control_and_observe",
+    ):
         return "valve_opening", "target::" + radiator
     if channel == "target_heating_adjustment" and kind in ADJUSTMENTS:
         return "valve_opening_adjustment", ADJUSTMENTS[kind] + "::" + radiator
@@ -183,8 +205,8 @@ def scalar(channel, value):
     if channel == "fan_activity":
         if value == 0:
             return "Off"
-        speed = {1: "Silent", 2: "Low", 3: "Medium", 4: "High", 5: "Turbo"}[abs(value)]
-        return {"Forward" if value > 0 else "Reverse": speed}
+        # Retired ceiling fans encoded direction in the sign.
+        return {1: "Silent", 2: "Low", 3: "Medium", 4: "High", 5: "Turbo"}[abs(value)]
     if channel == "allergen_index":
         if int(value) != value:
             raise ValueError(value)
@@ -299,8 +321,7 @@ def manual_temperature(series, zone, t, until):
         )
         if target is None and t >= cutoff:
             target = lookup("set_point", name, "value")
-            if target is None:
-                target = lookup("set_point", radiator, "value")
+
         if target is not None:
             values.add(target)
     return values.pop() if len(values) == 1 else None

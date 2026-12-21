@@ -19,6 +19,14 @@ After both state repositories register their tags, `app/src/series_catalog.rs` s
 
 `value_type` is the declared Rust payload type from `StateEnumDerive`, not the SQLite storage type or a unit. For example, a device set point is `DegreeCelsius` and a home set point is `Range<DegreeCelsius>`. The catalog describes the whole payload, not individual JSON fields. Retired series retain their last known type. It is NULL if the series retired before the first sync.
 
+### Parquet export
+
+Run `scripts/export_sqlite.sh ./rusty-home.sqlite [OUTPUT_DIRECTORY]` on a snapshot with the DuckDB CLI and SQLite extension. The default destination is `~/sqlite_backup`. The script replaces the `device_state/` and `home_state/` directories and writes `series_catalog.parquet`, `energy_reading.parquet`, `user_trigger.parquet` and `item_availability.parquet`. Availability is a snapshot, not history.
+
+Read `home_state/**/*.parquet` or `device_state/**/*.parquet` with Hive partitioning. UTC `year` and `month` come from the paths only. `next_timestamp` is the next recorded change for the same series in `(timestamp, id)` order, or NULL for its last record. It can cross partitions and downtime. Include earlier partitions when looking for the state at a boundary.
+
+Device `value` remains numeric. Home-state scalars use `field = 'value'`. Each flat object property produces one row with the original ID and interval. Exactly one of `value_number`, `value_boolean`, `value_string` is set. Date strings stay strings. Unsupported shapes stop the export. Join the catalog by dataset, channel and name, not by field.
+
 ## Composition and source map
 
 The composition root is `app/src/main.rs`. `app/src/runtime.rs` supervises the application tasks. See [context and Rust module structure](module-structure.md) for wiring conventions.

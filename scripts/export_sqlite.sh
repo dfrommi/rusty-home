@@ -1,117 +1,107 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Export a Rusty Home SQLite database to Parquet and CSV.
-#
-# Usage:
-#   ~/sqlite_backup/export_sqlite.sh ./rusty_home.sqlite
-#
-# The SQLite database path is required. The export destinations are always
-# relative to ~/sqlite_backup.
-
-if [[ $# -ne 1 ]]; then
-    printf 'Usage: %s PATH_TO_SQLITE_DATABASE\n' "$0" >&2
+# Export a Rusty Home SQLite snapshot to Parquet using the DuckDB CLI.
+if [[ $# -lt 1 || $# -gt 2 || ! -f "$1" ]]; then
+    printf 'Usage: %s PATH_TO_SQLITE_DATABASE [OUTPUT_DIRECTORY]\n' "$0" >&2
     exit 2
 fi
 
-SQLITE_DB="$1"
-if [[ ! -f "${SQLITE_DB}" ]]; then
-    printf 'SQLite database does not exist: %s\n' "${SQLITE_DB}" >&2
-    exit 1
-fi
+source_db="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+quote="'"
+source_sql="${source_db//$quote/$quote$quote}"
+output="${2:-${HOME}/sqlite_backup}"
+mkdir -p "$output"
+stage="$(mktemp -d "$output/.export.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
 
-BACKUP_DIR="${HOME}/sqlite_backup"
-DEVICE_STATE_DIR="${BACKUP_DIR}/device_state"
-ENERGY_READING_CSV="${BACKUP_DIR}/energy_reading.csv"
-
-# Use an absolute path so DuckDB resolves the source independently of its
-# working directory.
-SQLITE_DB="$(cd "$(dirname "${SQLITE_DB}")" && pwd)/$(basename "${SQLITE_DB}")"
-
-mkdir -p "${BACKUP_DIR}"
-
-# Build each export in a temporary sibling. Existing exports remain intact if
-# DuckDB or the database connection fails. The temporary paths are on the same
-# filesystem, so the final moves are atomic.
-device_state_tmp_root="$(mktemp -d "${BACKUP_DIR}/.device_state.tmp.XXXXXX")"
-energy_tmp_root="$(mktemp -d "${BACKUP_DIR}/.energy_reading.tmp.XXXXXX")"
-device_state_tmp="${device_state_tmp_root}/data"
-energy_reading_tmp="${energy_tmp_root}/energy_reading.csv"
-
-cleanup() {
-    rm -rf "${device_state_tmp_root}" "${energy_tmp_root}"
-}
-trap cleanup EXIT
-
-duckdb -no-agent <<SQL
-INSTALL sqlite;
+# Only publish after all queries succeed. Keep paths relative to the staging directory.
+(
+cd "$stage"
+duckdb -no-agent -bail :memory: <<SQL
 LOAD sqlite;
-
--- SQLite stores UTC Unix timestamps as integer microseconds.
 SET TimeZone = 'UTC';
-ATTACH '${SQLITE_DB}' AS src (TYPE sqlite);
+ATTACH '$source_sql' AS src (TYPE sqlite, READ_ONLY);
 
 COPY (
-    SELECT
-        id,
-        channel,
-        name,
-        value,
-        timestamp,
-        year(timestamp) AS year,
-        month(timestamp) AS month
-    FROM (
-        SELECT
-            d.id,
-            t.channel,
-            t.name,
-            d.value,
-            make_timestamptz(d.timestamp_us) AS timestamp
-        FROM src.device_state AS d
-        JOIN src.device_state_tag AS t
-          ON t.id = d.tag_id
-    ) AS device_state
-    ORDER BY timestamp, id
-) TO '${device_state_tmp}' (
-    FORMAT parquet,
-    COMPRESSION zstd,
-    PARTITION_BY (year, month),
-    WRITE_PARTITION_COLUMNS true
-);
+    SELECT dataset, channel, name, value_type, active::BOOLEAN AS active
+    FROM src.series_catalog
+    ORDER BY dataset, channel, name
+) TO 'series_catalog.parquet' (FORMAT parquet, COMPRESSION zstd);
 
 COPY (
-    SELECT
-        id,
-        type,
-        name,
-        value,
-        strftime(timestamp, '%Y-%m-%dT%H:%M:%S.%fZ') AS timestamp,
-        year_end
-    FROM (
-        SELECT
-            id,
-            type,
-            name,
-            value,
-            make_timestamptz(timestamp_us) AS timestamp,
-            year_end
-        FROM src.energy_reading
-    ) AS energy_reading
-    ORDER BY timestamp, id
-) TO '${energy_reading_tmp}' (
-    FORMAT csv,
-    HEADER true,
-    DELIMITER ','
-);
+    SELECT d.id, make_timestamptz(d.timestamp_us) AS timestamp,
+           make_timestamptz(lead(d.timestamp_us) OVER (
+               PARTITION BY d.tag_id ORDER BY d.timestamp_us, d.id
+           )) AS next_timestamp,
+           t.channel, t.name, d.value,
+           year(timestamp) AS year, month(timestamp) AS month
+    FROM src.device_state d JOIN src.device_state_tag t ON t.id = d.tag_id
+    ORDER BY channel, name, timestamp, d.id
+) TO 'device_state' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month));
 
-DETACH src;
+COPY (
+    -- An optional field expires at the next whole payload, even when omitted there.
+    WITH changes AS MATERIALIZED (
+        SELECT id, tag_id, make_timestamptz(timestamp_us) AS timestamp,
+               make_timestamptz(lead(timestamp_us) OVER (
+                   PARTITION BY tag_id ORDER BY timestamp_us, id
+               )) AS next_timestamp,
+               value::JSON AS payload, json_type(payload) AS kind
+        FROM src.home_state
+    ), fields AS (
+        SELECT id, tag_id, timestamp, next_timestamp, 'value' AS field, payload AS scalar, kind
+        FROM changes WHERE kind <> 'OBJECT'
+        UNION ALL
+        SELECT c.id, c.tag_id, c.timestamp, c.next_timestamp, j.key, j.value, j.type
+        FROM (SELECT * FROM changes WHERE kind = 'OBJECT') c
+        LEFT JOIN LATERAL json_each(c.payload) j ON true
+    )
+    SELECT f.id, timestamp, next_timestamp, channel, name, field,
+           CASE WHEN kind IN ('DOUBLE', 'BIGINT', 'UBIGINT') THEN scalar::DOUBLE
+                WHEN kind IN ('BOOLEAN', 'VARCHAR') THEN NULL
+                ELSE error('Unsupported home_state payload at id ' || f.id) END AS value_number,
+           CASE WHEN kind = 'BOOLEAN' THEN scalar::BOOLEAN END AS value_boolean,
+           CASE WHEN kind = 'VARCHAR' THEN json_extract_string(scalar, '$') END AS value_string,
+           year(timestamp) AS year, month(timestamp) AS month
+    FROM fields f JOIN src.home_state_tag t ON t.id = f.tag_id
+    ORDER BY channel, name, timestamp, f.id, field
+) TO 'home_state' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month));
+
+COPY (
+    SELECT id, type, name, value, make_timestamptz(timestamp_us) AS timestamp,
+           year_end::BOOLEAN AS year_end
+    FROM src.energy_reading ORDER BY timestamp_us, id
+) TO 'energy_reading.parquet' (FORMAT parquet, COMPRESSION zstd);
+
+COPY (
+    SELECT id, make_timestamptz(timestamp_us) AS timestamp,
+           json_extract_string(trigger, '$.type') AS trigger_type, trigger AS trigger_json,
+           make_timestamptz(active_from_us) AS active_from,
+           make_timestamptz(active_until_us) AS active_until, correlation_id
+    FROM src.user_trigger ORDER BY timestamp_us, id
+) TO 'user_trigger.parquet' (FORMAT parquet, COMPRESSION zstd);
+
+COPY (
+    SELECT source, item, make_timestamptz(last_seen_us) AS last_seen,
+           marked_offline::BOOLEAN AS marked_offline,
+           make_timestamptz(entry_updated_us) AS entry_updated, disabled::BOOLEAN AS disabled
+    FROM src.item_availability
+) TO 'item_availability.parquet' (FORMAT parquet, COMPRESSION zstd);
 SQL
+)
 
-rm -rf "${DEVICE_STATE_DIR}"
-mv "${device_state_tmp}" "${DEVICE_STATE_DIR}"
-mv -f "${energy_reading_tmp}" "${ENERGY_READING_CSV}"
-
-printf 'Export complete:\n'
-printf '  SQLite:  %s\n' "${SQLITE_DB}"
-printf '  Parquet: %s\n' "${DEVICE_STATE_DIR}"
-printf '  CSV:     %s\n' "${ENERGY_READING_CSV}"
+for dataset in device_state home_state; do
+    # DuckDB may not create a partition directory for an empty table.
+    mkdir -p "$stage/$dataset"
+    if [[ -e "$output/$dataset" ]]; then
+        mv "$output/$dataset" "$stage/old_$dataset"
+    fi
+    if ! mv "$stage/$dataset" "$output/$dataset"; then
+        trap - EXIT
+        printf 'Publication failed. Recover staged files from %s\n' "$stage" >&2
+        exit 1
+    fi
+done
+mv "$stage"/*.parquet "$output/"
+printf 'Exported %s to %s\n' "$source_db" "$output"

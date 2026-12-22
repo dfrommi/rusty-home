@@ -21,7 +21,7 @@ Use the [glossary](../GLOSSARY.md) for canonical terminology: **context** means 
 | [Architecture](architecture.md) | Tracing behavior across contexts | Input, derivation, planning, execution, and feedback |
 | [Anti-corruption layers](acl.md) | Integrating stateful or non-transparent external devices | Device-specific protocol state, operation intent, and adapter boundaries |
 | [Contexts and Rust module structure](module-structure.md) | Adding or restructuring application code | Wiring, services, clients, and code organization |
-| [Device state](device-state.md) | Integrating measurements or availability | Adapters, storage, events, and independent device mappings |
+| [Device state](device-state.md) | Integrating measurements or availability; checking Zigbee2MQTT reporting delays or scaling | Adapters, storage, events, and independent device mappings |
 | [Home state](home-state.md) | Adding or changing derived state | Providers, dependencies, missing data, and calculation conventions |
 | [Commands and automation](commands-and-automation.md) | Adding control or changing rules | Command behavior, routing, reflection, execution guards, and priority |
 | [HomeKit](homekit.md) | Exposing sensors or controls in Apple Home | Accessory registration, state export, and trigger policies |

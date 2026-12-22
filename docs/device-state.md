@@ -36,6 +36,14 @@ Device mappings and domain translation live under `app/src/device_state/adapter/
 
 A plug can report instantaneous power and cumulative energy in the same payload. Check both series. A lack of new watt readings does not imply zero consumption. See the [bathroom plug history](apartment.md#bathroom-plug-history) and `app/src/device_state/adapter/z2m/config.rs`.
 
+### Zigbee2MQTT reporting and scaling
+
+Zigbee2MQTT stores reporting thresholds in raw attribute units. For active power, convert `repChange` to watts with `repChange × acPowerMultiplier / acPowerDivisor`. Use the device's own scaling. `minRepIntval` and `maxRepIntval` are in seconds. A change smaller than the threshold can go unreported until the periodic report.
+
+The Zigbee2MQTT database shows cached attributes and configured reporting, not when a physical change occurred. Verify both directions with timed actions and compare the first corresponding power and derived state changes. Unchanged readings can be absent from stored history. See the [office monitor test](../analysis/office-heating/investigation.md).
+
+Use `inspect-device-integrations` to look up reporting settings and scaling factors.
+
 ## Availability is separate from value history
 
 Availability records identify a source and item, and track last-seen time, update time, offline indication, and disabled status. Offline durations come from `DeviceAvailabilityConfig`, with per-source/item overrides. A repeated identical measurement can refresh availability without changing its state timestamp.

@@ -43,6 +43,7 @@ The seven indoor room areas printed in the table total 74.96 m², which is 0.70 
 ## Room use
 
 - The room called `Room of Requirements` in the smart home is the home office. It is also used for private laptop use in the evenings and on weekends.
+- A resident wants heating to switch quickly to EnergySaving after work and ventilation when the room is empty (feedback #3, 22 December 2026). Short desk breaks should not immediately change the mode (resident clarification). Window closure alone does not establish vacancy.
 - The living room is used often. The bedroom is usually used for sleeping. The kitchen is used for cooking; it is not used as a dining area.
 
 ### Occupied positions and winter warmth

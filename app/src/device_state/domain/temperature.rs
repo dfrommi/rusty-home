@@ -18,6 +18,7 @@ pub enum Temperature {
     RoomOfRequirementsTado,
     BedroomTado,
     Radiator(Radiator),
+    RadiatorPipe(Radiator),
     ThermostatInternal(Radiator),
     ThermostatExternal(Radiator),
 }

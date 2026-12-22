@@ -9,10 +9,6 @@ pub fn default_z2m_state_config() -> Vec<(&'static str, Z2mChannel)> {
         // CLIMATE SENSORS
         //
         (
-            "living_room/temp_sensor_couch",
-            Z2mChannel::ClimateSensor(Temperature::LivingRoom, RelativeHumidity::LivingRoom),
-        ),
-        (
             "living_room/temp_sensor_radiator_small",
             Z2mChannel::ClimateSensor(
                 Temperature::Radiator(Radiator::LivingRoomSmall),
@@ -20,10 +16,24 @@ pub fn default_z2m_state_config() -> Vec<(&'static str, Z2mChannel)> {
             ),
         ),
         (
+            "living_room/temp_sensor_radiator_small_pipe",
+            Z2mChannel::ClimateSensor(
+                Temperature::RadiatorPipe(Radiator::LivingRoomSmall),
+                RelativeHumidity::RadiatorPipe(Radiator::LivingRoomSmall),
+            ),
+        ),
+        (
             "living_room/temp_sensor_radiator_big",
             Z2mChannel::ClimateSensor(
                 Temperature::Radiator(Radiator::LivingRoomBig),
                 RelativeHumidity::Radiator(Radiator::LivingRoomBig),
+            ),
+        ),
+        (
+            "living_room/temp_sensor_radiator_big_pipe",
+            Z2mChannel::ClimateSensor(
+                Temperature::RadiatorPipe(Radiator::LivingRoomBig),
+                RelativeHumidity::RadiatorPipe(Radiator::LivingRoomBig),
             ),
         ),
         (
@@ -38,18 +48,28 @@ pub fn default_z2m_state_config() -> Vec<(&'static str, Z2mChannel)> {
             ),
         ),
         (
-            "bedroom/temp_sensor_outer_wall",
-            Z2mChannel::ClimateSensor(Temperature::BedroomOuterWall, RelativeHumidity::BedroomOuterWall),
+            "bedroom/temp_sensor_radiator_pipe",
+            Z2mChannel::ClimateSensor(
+                Temperature::RadiatorPipe(Radiator::Bedroom),
+                RelativeHumidity::RadiatorPipe(Radiator::Bedroom),
+            ),
         ),
         (
-            "room_of_requirements/temp_sensor_desk",
-            Z2mChannel::ClimateSensor(Temperature::RoomOfRequirements, RelativeHumidity::RoomOfRequirements),
+            "bedroom/temp_sensor_outer_wall",
+            Z2mChannel::ClimateSensor(Temperature::BedroomOuterWall, RelativeHumidity::BedroomOuterWall),
         ),
         (
             "room_of_requirements/temp_sensor_radiator",
             Z2mChannel::ClimateSensor(
                 Temperature::Radiator(Radiator::RoomOfRequirements),
                 RelativeHumidity::Radiator(Radiator::RoomOfRequirements),
+            ),
+        ),
+        (
+            "room_of_requirements/temp_sensor_radiator_pipe",
+            Z2mChannel::ClimateSensor(
+                Temperature::RadiatorPipe(Radiator::RoomOfRequirements),
+                RelativeHumidity::RadiatorPipe(Radiator::RoomOfRequirements),
             ),
         ),
         (
@@ -68,18 +88,28 @@ pub fn default_z2m_state_config() -> Vec<(&'static str, Z2mChannel)> {
             ),
         ),
         (
-            "kitchen/temp_sensor",
-            Z2mChannel::ClimateSensor(Temperature::Kitchen, RelativeHumidity::Kitchen),
+            "bathroom/temp_sensor_radiator_pipe",
+            Z2mChannel::ClimateSensor(
+                Temperature::RadiatorPipe(Radiator::Bathroom),
+                RelativeHumidity::RadiatorPipe(Radiator::Bathroom),
+            ),
         ),
         (
-            "kitchen/temp_sensor_outer_wall",
-            Z2mChannel::ClimateSensor(Temperature::KitchenOuterWall, RelativeHumidity::KitchenOuterWall),
+            "kitchen/temp_sensor",
+            Z2mChannel::ClimateSensor(Temperature::Kitchen, RelativeHumidity::Kitchen),
         ),
         (
             "kitchen/temp_sensor_radiator",
             Z2mChannel::ClimateSensor(
                 Temperature::Radiator(Radiator::Kitchen),
                 RelativeHumidity::Radiator(Radiator::Kitchen),
+            ),
+        ),
+        (
+            "kitchen/temp_sensor_radiator_pipe",
+            Z2mChannel::ClimateSensor(
+                Temperature::RadiatorPipe(Radiator::Kitchen),
+                RelativeHumidity::RadiatorPipe(Radiator::Kitchen),
             ),
         ),
         //
@@ -164,4 +194,38 @@ pub fn default_z2m_state_config() -> Vec<(&'static str, Z2mChannel)> {
             ),
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn radiator_pipe_sensors_map_temperature_and_humidity_for_every_radiator() {
+        let config = default_z2m_state_config();
+        let pipe_sensors = [
+            ("living_room/temp_sensor_radiator_big_pipe", Radiator::LivingRoomBig),
+            ("living_room/temp_sensor_radiator_small_pipe", Radiator::LivingRoomSmall),
+            ("bedroom/temp_sensor_radiator_pipe", Radiator::Bedroom),
+            ("kitchen/temp_sensor_radiator_pipe", Radiator::Kitchen),
+            ("room_of_requirements/temp_sensor_radiator_pipe", Radiator::RoomOfRequirements),
+            ("bathroom/temp_sensor_radiator_pipe", Radiator::Bathroom),
+        ];
+
+        for (device_id, radiator) in pipe_sensors {
+            let Some((
+                _,
+                Z2mChannel::ClimateSensor(
+                    Temperature::RadiatorPipe(temperature),
+                    RelativeHumidity::RadiatorPipe(humidity),
+                ),
+            )) = config.iter().find(|(configured_id, _)| configured_id == &device_id)
+            else {
+                panic!("missing temperature and humidity mapping for {device_id}");
+            };
+
+            assert_eq!(*temperature, radiator);
+            assert_eq!(*humidity, radiator);
+        }
+    }
 }

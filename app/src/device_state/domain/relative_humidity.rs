@@ -19,4 +19,5 @@ pub enum RelativeHumidity {
     RoomOfRequirementsTado,
     BedroomTado,
     Radiator(Radiator),
+    RadiatorPipe(Radiator),
 }

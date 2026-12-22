@@ -68,7 +68,8 @@ pub fn default_ha_state_config() -> Vec<(&'static str, HaChannel)> {
             HaChannel::Powered(PowerAvailable::BedroomAirPurifier),
         ),
         (
-            "sensor.bosch_washer_power_state",
+            // At switch-off the washer disconnects, but its power sensor goes unavailable instead of reporting off.
+            "binary_sensor.bosch_washer_connection",
             HaChannel::Powered(PowerAvailable::WashingMachine),
         ),
         ("light.hue_go", HaChannel::Powered(PowerAvailable::LivingRoomNotificationLight)),

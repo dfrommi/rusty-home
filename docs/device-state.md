@@ -26,6 +26,10 @@ A new measurement type must support numeric storage conversion and database reco
 
 Device mappings and domain translation live under `app/src/device_state/adapter/`. See `app/src/device_state/mod.rs` for wiring and `app/src/client/` for shared protocol definitions. Inspect both the channel and the payload before changing a mapping. Confirm physical IDs, payload fields, units, and timestamp provenance with the user rather than inferring them from another device.
 
+### Bosch washer power
+
+`PowerAvailable::WashingMachine` uses `binary_sensor.bosch_washer_connection` as a power proxy. The resident reports that switching off disconnects this washer. In both cycles on 22 December 2026, Home Assistant recorded connection `off` after completion. The power sensor changed from `on` to `unavailable` about five minutes later, without reporting `off`. An unavailable sensor does not replace the last measurement. A network interruption can still look like switch-off. See the [washer investigation](../analysis/washer-notification/investigation.md).
+
 ## Reading contact and plug history
 
 `parse_contact_sensor` in `app/src/device_state/adapter/z2m/mod.rs` inverts the Zigbee2MQTT `contact` flag. Stored `opened = true` already means open. For complete intervals, start from a known closed state, then pair the next opening with the following closure. Repeated reports do not move these boundaries. Mark intervals with a missing boundary as incomplete. Overlapping openings do not establish airflow or a shared purpose. See [historical reconstruction](core.md#timestamp-semantics).

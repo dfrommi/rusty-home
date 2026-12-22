@@ -17,6 +17,8 @@ Own the integration from external input to home state and, when requested, from 
 
 Read the `<repo-root>/docs/index.md` and inspect the nearest existing integration. Use supplied context and current source before asking questions.
 
+If device IDs, capabilities or payload fields are missing, load `inspect-device-integrations` before asking for protocol evidence.
+
 Confirm the remaining human decisions and device facts:
 
 - Device purpose, room or zone, backend, physical identifiers, and supplied protocol evidence.

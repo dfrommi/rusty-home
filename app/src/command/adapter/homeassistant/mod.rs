@@ -2,7 +2,6 @@ use super::metrics::*;
 use crate::client::homeassistant::{HomeAssistantClient, notification, progress_notification};
 use crate::command::{LightSignal, PushNotification, PushNotifyTarget, PushRecipient, WashingMachineState};
 use crate::core::unit::FanSpeed;
-use crate::t;
 
 const PUSH_TAG_WINDOW_OPENED: &str = "window_opened";
 const PUSH_TAG_WASHING_MACHINE: &str = "washing_machine";
@@ -94,24 +93,18 @@ fn record_executed(id: &str) {
 }
 
 fn washing_machine_notification_payload(state: &WashingMachineState) -> serde_json::Value {
-    let message = notification("Wäsche fertig", "Die Wäsche ist fertig", PUSH_TAG_WASHING_MACHINE);
     let icon = "mdi:washing-machine";
     match state {
-        WashingMachineState::Done => progress_notification(message, icon, 100, 100, None),
+        WashingMachineState::Done => {
+            let message = notification("Wäsche fertig", "Die Wäsche ist fertig", PUSH_TAG_WASHING_MACHINE);
+            progress_notification(message, icon, 100, 100, None)
+        }
         WashingMachineState::InProgress {
-            started_at,
+            progress,
             estimated_end,
         } => {
-            let now = t!(now);
-            let started_at = *started_at;
-            let estimated_end = (*estimated_end)
-                .max(now + t!(2 minutes))
-                .max(started_at + t!(100 seconds));
-            let now = now.unix_seconds();
-            let started_at = started_at.unix_seconds();
-            let estimated_end = estimated_end.unix_seconds();
-            let range = (estimated_end - started_at).max(100);
-            progress_notification(message, icon, (now - started_at).clamp(0, range), range, Some(estimated_end))
+            let message = notification("Wäsche läuft", "Die Wäsche läuft", PUSH_TAG_WASHING_MACHINE);
+            progress_notification(message, icon, progress.0 as i64, 100, Some(estimated_end.unix_seconds()))
         }
     }
 }
@@ -144,15 +137,15 @@ mod tests {
         let now = DateTime::from_static_iso("2025-01-01T12:00:00Z");
         let payload = now
             .eval_timeshifted(async {
-                washing_machine_notification_payload(&WashingMachineState::InProgress {
-                    started_at: now - Duration::minutes(10),
-                    estimated_end: now + Duration::minutes(15),
-                })
+                washing_machine_notification_payload(&WashingMachineState::in_progress(
+                    now - Duration::minutes(10),
+                    now + Duration::minutes(15),
+                ))
             })
             .await;
 
-        assert_eq!(payload["data"]["progress"], json!(600));
-        assert_eq!(payload["data"]["progress_max"], json!(1500));
+        assert_eq!(payload["data"]["progress"], json!(40));
+        assert_eq!(payload["data"]["progress_max"], json!(100));
     }
 
     #[tokio::test]
@@ -160,16 +153,16 @@ mod tests {
         let now = DateTime::from_static_iso("2025-01-01T12:00:00Z");
         let payload = now
             .eval_timeshifted(async {
-                washing_machine_notification_payload(&WashingMachineState::InProgress {
-                    started_at: now - Duration::minutes(10),
-                    estimated_end: now - Duration::minutes(1),
-                })
+                washing_machine_notification_payload(&WashingMachineState::in_progress(
+                    now - Duration::minutes(10),
+                    now - Duration::minutes(1),
+                ))
             })
             .await;
 
         assert_eq!(payload["data"]["when"], json!((now + Duration::minutes(2)).unix_seconds()));
-        assert_eq!(payload["data"]["progress"], json!(600));
-        assert_eq!(payload["data"]["progress_max"], json!(720));
+        assert_eq!(payload["data"]["progress"], json!(83));
+        assert_eq!(payload["data"]["progress_max"], json!(100));
     }
 
     #[tokio::test]

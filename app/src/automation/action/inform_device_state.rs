@@ -62,10 +62,7 @@ fn washing_machine_state(
         now + t!(2 minutes)
     };
 
-    Some(WashingMachineState::InProgress {
-        started_at: running.timestamp,
-        estimated_end,
-    })
+    Some(WashingMachineState::in_progress(running.timestamp, estimated_end))
 }
 
 #[cfg(test)]
@@ -118,40 +115,52 @@ mod tests {
         );
     }
 
-    #[test]
-    fn uses_a_future_estimated_end_for_a_running_machine() {
+    #[tokio::test]
+    async fn uses_a_future_estimated_end_for_a_running_machine() {
         let now = DateTime::from_static_iso("2025-01-01T12:00:00Z");
         let started_at = now - t!(10 minutes);
         let estimated_end = now + t!(20 minutes);
 
+        let state = now
+            .eval_timeshifted(async {
+                washing_machine_state(
+                    DataPoint::new(true, now - t!(20 minutes)),
+                    DataPoint::new(true, started_at),
+                    estimated_end,
+                    now,
+                )
+            })
+            .await;
+
         assert_eq!(
-            washing_machine_state(
-                DataPoint::new(true, now - t!(20 minutes)),
-                DataPoint::new(true, started_at),
-                estimated_end,
-                now,
-            ),
+            state,
             Some(WashingMachineState::InProgress {
-                started_at,
+                progress: crate::core::unit::Percent(33.0),
                 estimated_end,
             })
         );
     }
 
-    #[test]
-    fn uses_a_two_minute_fallback_for_a_past_estimated_end() {
+    #[tokio::test]
+    async fn uses_a_two_minute_fallback_for_a_past_estimated_end() {
         let now = DateTime::from_static_iso("2025-01-01T12:00:00Z");
         let started_at = now - t!(10 minutes);
 
+        let state = now
+            .eval_timeshifted(async {
+                washing_machine_state(
+                    DataPoint::new(true, now - t!(20 minutes)),
+                    DataPoint::new(true, started_at),
+                    now - t!(1 minutes),
+                    now,
+                )
+            })
+            .await;
+
         assert_eq!(
-            washing_machine_state(
-                DataPoint::new(true, now - t!(20 minutes)),
-                DataPoint::new(true, started_at),
-                now - t!(1 minutes),
-                now,
-            ),
+            state,
             Some(WashingMachineState::InProgress {
-                started_at,
+                progress: crate::core::unit::Percent(83.0),
                 estimated_end: now + t!(2 minutes),
             })
         );

@@ -118,6 +118,10 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             PushNotifyTarget::WashingMachine(PushRecipient::Dennis).into(),
             vec![InformDeviceState::WashingMachine(PushRecipient::Dennis).into()],
         ),
+        (
+            PushNotifyTarget::WashingMachine(PushRecipient::Sabine).into(),
+            vec![InformDeviceState::WashingMachine(PushRecipient::Sabine).into()],
+        ),
         // --- Door ---
         (
             BuzzDoorTarget {

@@ -1,6 +1,7 @@
+use crate::t;
 use crate::{
     command::{CommandBehavior, CommandDisplayParts, CommandState, CommandTargetBehavior},
-    core::time::DateTime,
+    core::{time::DateTime, unit::Percent},
     home_state::StateSnapshot,
 };
 use anyhow::Result;
@@ -13,24 +14,38 @@ pub enum PushNotify {
     Show(PushRecipient, PushNotification),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, derive_more::Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, derive_more::Display)]
 #[serde(rename_all = "snake_case")]
 pub enum PushNotification {
     WindowOpened,
     WashingMachine(WashingMachineState),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, derive_more::Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, derive_more::Display)]
 #[serde(rename_all = "snake_case")]
 pub enum WashingMachineState {
     Done,
     #[display("InProgess({})", estimated_end)]
     InProgress {
-        started_at: DateTime,
+        progress: Percent,
         estimated_end: DateTime,
     },
 }
 
+impl WashingMachineState {
+    pub fn in_progress(started_at: DateTime, estimated_end: DateTime) -> Self {
+        let now = DateTime::now();
+        let safe_end = estimated_end.max(now + t!(2 minutes)).max(started_at + t!(100 seconds));
+        let duration_ms = (safe_end.unix_millis() - started_at.unix_millis()).max(1);
+        let elapsed_ms = (now.unix_millis() - started_at.unix_millis()).clamp(0, duration_ms);
+        let progress = Percent((elapsed_ms as f64 / duration_ms as f64 * 100.0).trunc()).clamp();
+
+        Self::InProgress {
+            progress,
+            estimated_end: safe_end,
+        }
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Id, Serialize, derive_more::Display)]
 #[serde(rename_all = "snake_case")]
 pub enum PushNotifyTarget {
@@ -130,6 +145,22 @@ mod tests {
             .expect("push notification target has a default command");
 
         assert_eq!(command, PushNotify::Dismiss(target));
+    }
+
+    #[tokio::test]
+    async fn washing_machine_progress_changes_command_equality() {
+        let now = DateTime::from_static_iso("2025-01-01T12:00:00Z");
+        let started_at = now - t!(10 minutes);
+        let estimated_end = now + t!(10 minutes);
+        let initial_state = now
+            .eval_timeshifted(async { WashingMachineState::in_progress(started_at, estimated_end) })
+            .await;
+        let later = now + t!(1 minutes);
+        let later_state = later
+            .eval_timeshifted(async { WashingMachineState::in_progress(started_at, estimated_end) })
+            .await;
+
+        assert_ne!(initial_state, later_state);
     }
 
     #[test]

@@ -12,14 +12,20 @@ Source: `app/src/frontends/homekit/runtime.rs`, `app/src/frontends/homekit/acces
 | From HomeKit | `from/set` | Receive characteristic writes |
 | To HomeKit | `to/add` | Register the first service for a named accessory |
 | To HomeKit | `to/add/service` | Register another service for the same accessory |
+| To HomeKit | `to/get` | Request all accessories with `name: "*"` |
+| From HomeKit | `from/response` | Receive the inventory and command replies |
+| To HomeKit | `to/remove` | Remove an accessory by name |
+| To HomeKit | `to/remove/service` | Remove a service by accessory name and `service_name` |
 
 State messages identify name, service, characteristic, and value. Registration groups characteristics by accessory and service and waits 100 ms before each registration.
+
+**The MQTT plugin is dedicated to Rusty Home.** At startup and every 15 minutes, the runner requests the inventory without waiting for a reply. The [plugin](https://github.com/cflurin/homebridge-mqtt/blob/master/lib/model.js) echoes `request_id` alongside the accessory names. Only `rusty-home-sync` inventories drive registration and cleanup. The runner adds missing services and accessories and removes names absent from the registry. It removes stale services only when the inventory shows at least one configured service on the accessory. A complete service replacement can therefore take another refresh. There is no stored inventory or separate retry loop.
 
 HAP service and characteristic enums live in `app/src/frontends/homekit/hap.rs`. Their serialized names match HAP names. Confirm the service choice and Home-app behavior with the user; an available Rust enum is not proof that a service fits the desired interaction. Display names use German.
 
 External references: [homebridge-mqtt](https://github.com/cflurin/homebridge-mqtt), [HAP service definitions](https://github.com/homebridge/HAP-NodeJS/blob/latest/src/lib/definitions/ServiceDefinitions.ts), [HAP characteristic definitions](https://github.com/homebridge/HAP-NodeJS/blob/latest/src/lib/definitions/CharacteristicDefinitions.ts).
 
-After registration and every 15 minutes, the runner exports the latest snapshot through the same state mappings as individual home-state changes. This repairs stale characteristics without replaying commands. Momentary switches have no persistent state to synchronize; pending resets remain separate.
+On each refresh, the runner exports the latest snapshot independently of the inventory reply. Newly registered services receive their first values on the next matching state change or refresh. This repairs stale characteristics without replaying commands. Momentary switches have no persistent state to synchronize; pending resets remain separate.
 
 ## Accessory behavior
 

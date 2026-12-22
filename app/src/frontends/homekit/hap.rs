@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 // https://github.com/homebridge/HAP-NodeJS/blob/latest/src/lib/definitions/ServiceDefinitions.ts
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, derive_more::Display)]
 pub enum HomekitService {
     ContactSensor,
     Fanv2,
@@ -15,7 +15,7 @@ pub enum HomekitService {
 }
 
 // https://github.com/homebridge/HAP-NodeJS/blob/latest/src/lib/definitions/CharacteristicDefinitions.ts
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, derive_more::Display)]
 pub enum HomekitCharacteristic {
     Active,
     Brightness,

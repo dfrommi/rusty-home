@@ -76,7 +76,7 @@ impl Homekit {
     ) -> HomekitRunner {
         let mqtt_receiver = infrastructure
             .mqtt_client
-            .subscribe(&self.base_topic, "from/set")
+            .subscribe_all(&self.base_topic, &["from/set", "from/response"])
             .await
             .expect("Error subscribing to MQTT topic");
 

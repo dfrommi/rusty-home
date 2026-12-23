@@ -121,14 +121,6 @@ impl<T: Clone> DataFrame<T> {
         Self { data }
     }
 
-    pub fn get_since_plus_one_until(&self, range: DateTimeRange) -> Self {
-        let start = self.history_start(*range.start());
-        let end = self.upper_bound(*range.end());
-        Self {
-            data: self.data[start..end].to_vec(),
-        }
-    }
-
     pub fn remove_before_keep_one_more(&mut self, before: DateTime) {
         if self.data.get(1).is_some_and(|dp| dp.timestamp <= before) {
             self.data.drain(..self.history_start(before));
@@ -147,15 +139,6 @@ impl<T: Clone> DataFrame<T> {
 
     pub fn any(&self, predicate: impl Fn(&DataPoint<T>) -> bool) -> bool {
         self.data.iter().rev().any(predicate)
-    }
-
-    pub fn fulfilled_since(&self, predicate: impl Fn(&DataPoint<T>) -> bool) -> Option<DateTime> {
-        self.data
-            .iter()
-            .rev()
-            .take_while(|dp| predicate(dp))
-            .last()
-            .map(|dp| dp.timestamp)
     }
 
     pub fn insert(&mut self, dp: DataPoint<T>)
@@ -192,10 +175,12 @@ impl<T: Clone> DataFrame<T> {
         if self.is_empty() { None } else { Some(self) }
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.data.len()
     }
 
+    #[cfg(test)]
     pub fn first(&self) -> Option<&DataPoint<T>> {
         self.data.first()
     }
@@ -241,32 +226,8 @@ impl<T: Clone> DataFrame<T> {
         self.data[..self.upper_bound(at)].last()
     }
 
-    pub fn prev(&self, at: DateTime) -> Option<&DataPoint<T>> {
-        self.data[..self.lower_bound(at)].last()
-    }
-
     pub fn next(&self, at: DateTime) -> Option<&DataPoint<T>> {
         self.data.get(self.lower_bound(at))
-    }
-
-    pub fn with_duration_until_next_dp(&self) -> Vec<DataPoint<(T, Duration)>> {
-        self.pairs()
-            .map(|(current, next)| {
-                let end = next.map_or_else(|| t!(now), |n| n.timestamp);
-                current.with((current.value.clone(), end.elapsed_since(current.timestamp)))
-            })
-            .collect()
-    }
-
-    fn pairs(&self) -> impl Iterator<Item = (&DataPoint<T>, Option<&DataPoint<T>>)> {
-        self.data
-            .iter()
-            .enumerate()
-            .map(|(i, point)| (point, self.data.get(i + 1)))
-    }
-
-    pub fn current_and_next(&self) -> Vec<(&DataPoint<T>, Option<&DataPoint<T>>)> {
-        self.pairs().collect()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &DataPoint<T>> {

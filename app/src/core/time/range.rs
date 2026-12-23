@@ -2,7 +2,9 @@ use std::fmt::Display;
 
 use crate::t;
 
-use super::{DateTime, Duration, Time};
+#[cfg(test)]
+use super::Duration;
+use super::{DateTime, Time};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyTimeRange {
@@ -95,14 +97,6 @@ impl DateTimeRange {
         Self::new(start, t!(now))
     }
 
-    pub fn of_last(duration: Duration) -> Self {
-        Self::new(t!(now) - duration, t!(now))
-    }
-
-    pub fn intersection_with(&self, other: &Self) -> Self {
-        Self::new(self.start.max(other.start), self.end.min(other.end))
-    }
-
     pub fn start(&self) -> &DateTime {
         &self.start
     }
@@ -118,23 +112,6 @@ impl DateTimeRange {
     pub fn is_active(&self) -> bool {
         let now = t!(now);
         self.contains(&now)
-    }
-
-    pub fn covers(&self, other: &DateTimeRange) -> bool {
-        self.start() <= other.start() && other.end() <= self.end()
-    }
-
-    pub fn chunked(&self, chunk_duration: Duration) -> Vec<DateTimeRange> {
-        let mut chunks = Vec::new();
-        let mut current_start = self.start;
-
-        while current_start < self.end {
-            let current_end = (current_start + chunk_duration.clone()).min(self.end);
-            chunks.push(DateTimeRange::new(current_start, current_end));
-            current_start = current_end;
-        }
-
-        chunks
     }
 }
 
@@ -316,22 +293,5 @@ mod tests {
         let range = t!(22:00 - 03:00);
 
         assert_eq!(range.duration(), Duration::hours(5));
-    }
-
-    #[test]
-    fn test_chunked() {
-        let range = DateTimeRange::new(
-            DateTime::from_static_iso("2024-01-01T10:00:00Z"),
-            DateTime::from_static_iso("2024-01-01T12:30:00Z"),
-        );
-        let chunks = range.chunked(t!(60 minutes));
-
-        assert_eq!(chunks.len(), 3);
-        assert_eq!(chunks[0].start(), &DateTime::from_static_iso("2024-01-01T10:00:00Z"));
-        assert_eq!(chunks[0].end(), &DateTime::from_static_iso("2024-01-01T11:00:00Z"));
-        assert_eq!(chunks[1].start(), &DateTime::from_static_iso("2024-01-01T11:00:00Z"));
-        assert_eq!(chunks[1].end(), &DateTime::from_static_iso("2024-01-01T12:00:00Z"));
-        assert_eq!(chunks[2].start(), &DateTime::from_static_iso("2024-01-01T12:00:00Z"));
-        assert_eq!(chunks[2].end(), &DateTime::from_static_iso("2024-01-01T12:30:00Z"));
     }
 }

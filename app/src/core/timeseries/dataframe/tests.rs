@@ -30,17 +30,15 @@ fn insert_compares_with_strict_predecessor_before_replacing_or_appending() {
     df.insert(point(3, 4.));
     df.insert(point(4, 4.));
     assert_eq!(points(&df), [(at(1), 1.), (at(2), 2.), (at(3), 4.)]);
-    assert_eq!(df.prev(at(2)).map(|dp| dp.timestamp), Some(at(1)));
     assert_eq!(df.next(at(2)).map(|dp| dp.timestamp), Some(at(2)));
 }
 
 #[test]
-fn ranges_keep_the_point_active_at_start_and_include_the_end() {
+fn history_keeps_the_point_active_at_the_start() {
     let mut df = DataFrame::new([point(1, 1.), point(3, 3.), point(5, 5.)]);
-    let range = |start, end| df.get_since_plus_one_until(DateTimeRange::new(at(start), at(end)));
-    assert!(range(-1, 0).is_empty());
-    assert_eq!(points(&range(2, 3)), [(at(1), 1.), (at(3), 3.)]);
-    assert_eq!(points(&range(3, 3)), [(at(3), 3.)]);
+    assert_eq!(points(&df.get_since_plus_one(at(0))), points(&df));
+    assert_eq!(points(&df.get_since_plus_one(at(2))), points(&df));
+    assert_eq!(points(&df.get_since_plus_one(at(3))), [(at(3), 3.), (at(5), 5.)]);
     assert_eq!(points(&df.get_since_plus_one(at(6))), [(at(5), 5.)]);
     df.remove_before_keep_one_more(at(4));
     assert_eq!(points(&df), [(at(3), 3.), (at(5), 5.)]);

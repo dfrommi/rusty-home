@@ -24,7 +24,6 @@ pub struct UserTriggerExecution {
     pub timestamp: DateTime,
     pub active_from: Option<DateTime>,
     pub active_until: Option<DateTime>,
-    pub correlation_id: Option<String>,
 }
 
 impl UserTriggerExecution {

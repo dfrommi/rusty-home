@@ -14,7 +14,6 @@ struct TriggerRow {
     timestamp_us: i64,
     active_from_us: Option<i64>,
     active_until_us: Option<i64>,
-    correlation_id: Option<String>,
 }
 
 pub struct SQLiteTriggerRepository;
@@ -57,7 +56,7 @@ impl SQLiteTriggerRepository {
         end: DateTime,
     ) -> anyhow::Result<Vec<UserTriggerExecution>> {
         let mut statement = connection.prepare_cached(
-            "SELECT id, trigger, timestamp_us, active_from_us, active_until_us, correlation_id
+            "SELECT id, trigger, timestamp_us, active_from_us, active_until_us
              FROM user_trigger
              WHERE timestamp_us BETWEEN ?1 AND ?2
              ORDER BY timestamp_us DESC, id DESC",
@@ -73,7 +72,7 @@ impl SQLiteTriggerRepository {
         as_of: DateTime,
     ) -> anyhow::Result<Option<UserTriggerExecution>> {
         let mut statement = connection.prepare_cached(
-            "SELECT id, trigger, timestamp_us, active_from_us, active_until_us, correlation_id
+            "SELECT id, trigger, timestamp_us, active_from_us, active_until_us
              FROM user_trigger
              WHERE timestamp_us <= ?1
              ORDER BY timestamp_us DESC, id DESC",
@@ -137,7 +136,6 @@ fn read_trigger_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TriggerRow> {
         timestamp_us: row.get(2)?,
         active_from_us: row.get(3)?,
         active_until_us: row.get(4)?,
-        correlation_id: row.get(5)?,
     })
 }
 
@@ -161,7 +159,6 @@ fn parse_trigger(row: TriggerRow) -> Option<UserTriggerExecution> {
             timestamp: parse_timestamp(row.timestamp_us)?,
             active_from: row.active_from_us.map(parse_timestamp).transpose()?,
             active_until: row.active_until_us.map(parse_timestamp).transpose()?,
-            correlation_id: row.correlation_id,
         })
     })();
     match execution {

@@ -24,7 +24,7 @@ Source: `app/src/core/timeseries/dataframe.rs`, `app/src/home_state/calc/context
 
 - `LastSeenInterpolator` holds the previous value: use it for booleans and categories.
 - `LinearInterpolator` interpolates between points: use it for continuous measurements where that assumption fits.
-- `fulfilled_since` captures an uninterrupted condition; an accumulated integral cannot distinguish every continuous and intermittent pattern.
+- Check uninterrupted conditions against the sequence of readings. An accumulated integral alone cannot distinguish every continuous and intermittent pattern.
 - `weighted_aged_sum` weights history by `exp(-age / tau)` and scales the integral to hours.
 - `weighted_aged_mean` normalizes the weighted sum. The implementation returns zero for zero total weight.
 - Tau is the time constant. Half-life is `tau * ln(2)`.

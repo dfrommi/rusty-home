@@ -2,7 +2,7 @@ use std::{fmt::Display, ops::Add};
 
 use derive_more::derive::AsRef;
 
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, AsRef)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, AsRef, serde::Serialize, serde::Deserialize)]
 pub struct KiloWattHours(pub f64);
 
 impl Display for KiloWattHours {

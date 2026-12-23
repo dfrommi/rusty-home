@@ -24,6 +24,10 @@ Identifiers and value types live in `app/src/device_state/domain/`. `StateEnumDe
 
 The SQLite adapter encodes and reconstructs measurements as `REAL`. For a new measurement type, define this mapping separately from adapter parsing and metric export (`app/src/observability/adapter/device_metrics.rs`). A new device for an existing measurement normally needs an identifier variant and adapter mapping, not another measurement type.
 
+`DeviceStateValue` also supports [payload serialization](macros.md#state-payload-serialization). This does not change SQLite storage. JSON contains only the measurement payload. Use the matching `DeviceStateId` to decode it. Numeric fan codes and boolean flags from SQLite must first be decoded into domain values. Validate JSON by decoding it before storage: `serde_json` converts non-finite floats to `null`, which cannot reconstruct a measurement.
+
+Run `cargo test --release -p app benchmark_device_payloads -- --ignored --nocapture` to compare `REAL` and validated JSON on 100,000 synthetic rows in memory. The test uses equal counts per variant and no index. It measures table size, bulk insertion and full scan with decoding, not production query latency.
+
 Device mappings and domain translation live under `app/src/device_state/adapter/`. See `app/src/device_state/mod.rs` for wiring and `app/src/client/` for shared protocol definitions. Inspect both the channel and the payload before changing a mapping. Confirm physical IDs, payload fields, units, and timestamp provenance with the user rather than inferring them from another device.
 
 ### Bosch washer power

@@ -48,6 +48,7 @@ pub use total_radiator_consumption::TotalRadiatorConsumption;
 pub use valve_opening_limit::ValveOpeningLimit;
 
 #[derive(Debug, Clone, PartialEq, StateEnumDerive)]
+#[state_serde]
 pub enum DeviceStateValue {
     AllergenIndex(allergen_index::AllergenIndex, AllergenIndexValue),
     CompletionTime(completion_time::CompletionTime, DateTime),

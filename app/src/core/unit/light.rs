@@ -1,7 +1,7 @@
 use derive_more::derive::AsRef;
 use std::fmt::Display;
 
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, AsRef)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, AsRef, serde::Serialize, serde::Deserialize)]
 pub struct Lux(pub i64);
 
 impl Display for Lux {

@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use derive_more::derive::AsRef;
 
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, AsRef)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, AsRef, serde::Serialize, serde::Deserialize)]
 pub struct HeatingUnit(pub f64);
 
 impl From<&HeatingUnit> for f64 {

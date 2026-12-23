@@ -34,9 +34,16 @@ COPY (
            make_timestamptz(lead(d.timestamp_us) OVER (
                PARTITION BY d.tag_id ORDER BY d.timestamp_us, d.id
            )) AS next_timestamp,
-           t.channel, t.name, d.value,
+           t.channel, t.name,
+           -- Keep the numeric Parquet contract for both REAL and JSON snapshots.
+           CASE WHEN json_type(payload) IN ('BIGINT','UBIGINT','DOUBLE','BOOLEAN') THEN payload::DOUBLE
+                WHEN t.channel = 'completion_time' THEN epoch_ms(json_extract_string(payload, '$')::TIMESTAMPTZ)::DOUBLE
+                WHEN t.channel = 'fan_activity' THEN CASE json_extract_string(payload, '$')
+                    WHEN 'Off' THEN 0 WHEN 'Low' THEN 2 WHEN 'Medium' THEN 3 WHEN 'High' THEN 4
+                    ELSE error('Unsupported fan speed at id ' || d.id) END
+                ELSE error('Unsupported device_state payload at id ' || d.id) END AS value,
            year(timestamp) AS year, month(timestamp) AS month
-    FROM src.device_state d JOIN src.device_state_tag t ON t.id = d.tag_id
+    FROM (SELECT *, value::JSON AS payload FROM src.device_state) d JOIN src.device_state_tag t ON t.id = d.tag_id
     ORDER BY channel, name, timestamp, d.id
 ) TO 'device_state' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month));
 

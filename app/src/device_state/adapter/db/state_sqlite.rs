@@ -11,6 +11,7 @@ use crate::{
 use anyhow::{Context as _, Result};
 use derive_more::Display;
 use rusqlite::{Connection, params};
+use serde::de::DeserializeSeed;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display)]
 pub enum SaveOutcome {
@@ -19,61 +20,19 @@ pub enum SaveOutcome {
     Stale,
 }
 
-fn to_f64_value(value: &DeviceStateValue) -> f64 {
-    match value {
-        DeviceStateValue::AllergenIndex(_, v) => v.into(),
-        DeviceStateValue::CurrentPowerUsage(_, v) => v.into(),
-        DeviceStateValue::FanActivity(_, v) => v.into(),
-        DeviceStateValue::EffectiveValveOpening(_, v) => v.into(),
-        DeviceStateValue::ValveOpeningLimit(_, v) => v.into(),
-        DeviceStateValue::LightLevel(_, v) => v.into(),
-        DeviceStateValue::ParticulateMatter(_, v) => v.into(),
-        DeviceStateValue::RelativeHumidity(_, v) => v.into(),
-        DeviceStateValue::HeatingSetPoint(_, v) => v.into(),
-        DeviceStateValue::Temperature(_, v) => v.into(),
-        DeviceStateValue::TotalEnergyConsumption(_, v) => v.into(),
-        DeviceStateValue::TotalRadiatorConsumption(_, v) => v.into(),
-        DeviceStateValue::CompletionTime(_, v) => v.unix_millis() as f64,
-        DeviceStateValue::EnergySaving(_, v)
-        | DeviceStateValue::ThermostatHeating(_, v)
-        | DeviceStateValue::ThermostatInHeatMode(_, v)
-        | DeviceStateValue::IsRunning(_, v)
-        | DeviceStateValue::Opened(_, v)
-        | DeviceStateValue::PowerAvailable(_, v)
-        | DeviceStateValue::Presence(_, v) => f64::from(*v),
-    }
+fn encode(id: DeviceStateId, value: &DeviceStateValue) -> Result<String> {
+    let json = serde_json::to_string(value)?;
+    anyhow::ensure!(decode(id, &json)? == *value, "Lossy device payload for {id:?}");
+    Ok(json)
 }
 
-fn from_f64_value(id: DeviceStateId, value: f64) -> DeviceStateValue {
-    fn bool_of(f: f64) -> bool {
-        f > f64::EPSILON
-    }
-
-    match id {
-        DeviceStateId::AllergenIndex(id) => DeviceStateValue::AllergenIndex(id, value.into()),
-        DeviceStateId::EnergySaving(id) => DeviceStateValue::EnergySaving(id, bool_of(value)),
-        DeviceStateId::CompletionTime(id) => {
-            DeviceStateValue::CompletionTime(id, DateTime::from_unix_millis(value.round() as i64))
-        }
-        DeviceStateId::Opened(id) => DeviceStateValue::Opened(id, bool_of(value)),
-        DeviceStateId::ParticulateMatter(id) => DeviceStateValue::ParticulateMatter(id, value.into()),
-        DeviceStateId::PowerAvailable(id) => DeviceStateValue::PowerAvailable(id, bool_of(value)),
-        DeviceStateId::Presence(id) => DeviceStateValue::Presence(id, bool_of(value)),
-        DeviceStateId::CurrentPowerUsage(id) => DeviceStateValue::CurrentPowerUsage(id, value.into()),
-        DeviceStateId::FanActivity(id) => DeviceStateValue::FanActivity(id, value.into()),
-        DeviceStateId::EffectiveValveOpening(id) => DeviceStateValue::EffectiveValveOpening(id, value.into()),
-        DeviceStateId::ValveOpeningLimit(id) => DeviceStateValue::ValveOpeningLimit(id, value.into()),
-        DeviceStateId::ThermostatHeating(id) => DeviceStateValue::ThermostatHeating(id, bool_of(value)),
-        DeviceStateId::ThermostatInHeatMode(id) => DeviceStateValue::ThermostatInHeatMode(id, bool_of(value)),
-        DeviceStateId::IsRunning(id) => DeviceStateValue::IsRunning(id, bool_of(value)),
-        DeviceStateId::LightLevel(id) => DeviceStateValue::LightLevel(id, value.into()),
-        DeviceStateId::RelativeHumidity(id) => DeviceStateValue::RelativeHumidity(id, value.into()),
-        DeviceStateId::HeatingSetPoint(id) => DeviceStateValue::HeatingSetPoint(id, value.into()),
-        DeviceStateId::Temperature(id) => DeviceStateValue::Temperature(id, value.into()),
-        DeviceStateId::TotalEnergyConsumption(id) => DeviceStateValue::TotalEnergyConsumption(id, value.into()),
-        DeviceStateId::TotalRadiatorConsumption(id) => DeviceStateValue::TotalRadiatorConsumption(id, value.into()),
-    }
+fn decode(id: DeviceStateId, json: &str) -> serde_json::Result<DeviceStateValue> {
+    let mut de = serde_json::Deserializer::from_str(json);
+    let value = id.deserialize(&mut de)?;
+    de.end()?;
+    Ok(value)
 }
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS device_state_tag (
     id INTEGER PRIMARY KEY,
@@ -84,7 +43,7 @@ CREATE TABLE IF NOT EXISTS device_state_tag (
 CREATE TABLE IF NOT EXISTS device_state (
     id INTEGER PRIMARY KEY,
     tag_id INTEGER NOT NULL REFERENCES device_state_tag(id),
-    value REAL NOT NULL,
+    value TEXT NOT NULL,
     timestamp_us INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS device_state_tag_timestamp_id_idx
@@ -100,6 +59,15 @@ impl SQLiteDeviceStateRepository {
     /// Initialize the device-state schema and tag IDs with the supplied connection.
     pub fn new(connection: &Connection) -> Result<Self> {
         connection.execute_batch(SCHEMA)?;
+        let value_type: String = connection.query_row(
+            "SELECT type FROM pragma_table_info('device_state') WHERE name = 'value'",
+            [],
+            |row| row.get(0),
+        )?;
+        anyhow::ensure!(
+            value_type == "TEXT",
+            "Run scripts/migrate_device_state.py before starting rusty-home"
+        );
         let tag_ids = load_tag_ids(connection)?;
 
         Ok(Self { tag_ids })
@@ -110,7 +78,7 @@ impl SQLiteDeviceStateRepository {
         let tag_id = self.tag_id(id)?;
         connection.execute(
             "INSERT INTO device_state (tag_id, value, timestamp_us) VALUES (?1, ?2, ?3)",
-            params![tag_id, to_f64_value(&dp.value), dp.timestamp.unix_micros()],
+            params![tag_id, encode(id, &dp.value)?, dp.timestamp.unix_micros()],
         )?;
 
         Ok(())
@@ -156,7 +124,7 @@ impl SQLiteDeviceStateRepository {
         };
 
         Ok(Some(DataPoint {
-            value: from_f64_value(*id, row.get(0)?),
+            value: decode(*id, row.get_ref(0)?.as_str()?)?,
             timestamp: DateTime::try_from_unix_micros(row.get(1)?).context("Invalid SQLite device-state timestamp")?,
         }))
     }
@@ -182,19 +150,15 @@ impl SQLiteDeviceStateRepository {
             "#,
         )?;
 
-        let rows = statement.query_map(params![tag_id, since.unix_micros(), now.unix_micros()], |row| {
-            Ok((row.get::<_, f64>(0)?, row.get::<_, i64>(1)?))
-        })?;
-        let points = rows
-            .map(|row| {
-                let (value, timestamp_us) = row?;
-                Ok(DataPoint {
-                    value: from_f64_value(*id, value),
-                    timestamp: DateTime::try_from_unix_micros(timestamp_us)
-                        .context("Invalid SQLite device-state timestamp")?,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let mut rows = statement.query(params![tag_id, since.unix_micros(), now.unix_micros()])?;
+        let mut points = Vec::new();
+        while let Some(row) = rows.next()? {
+            points.push(DataPoint {
+                value: decode(*id, row.get_ref(0)?.as_str()?)?,
+                timestamp: DateTime::try_from_unix_micros(row.get(1)?)
+                    .context("Invalid SQLite device-state timestamp")?,
+            });
+        }
 
         Ok(DataFrame::new(points).non_empty())
     }
@@ -268,6 +232,18 @@ mod tests {
     fn test_file() -> PathBuf {
         let id = NEXT_TEST_FILE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         std::env::temp_dir().join(format!("rusty-home-device-state-sqlite-{}-{id}.db", std::process::id()))
+    }
+
+    #[test]
+    fn refuses_legacy_schema_before_registering_tags() -> anyhow::Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(&super::SCHEMA.replace("value TEXT", "value REAL"))?;
+        assert!(SQLiteDeviceStateRepository::new(&db).is_err());
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM device_state_tag", [], |row| row.get::<_, i64>(0))?,
+            0
+        );
+        Ok(())
     }
 
     #[test]

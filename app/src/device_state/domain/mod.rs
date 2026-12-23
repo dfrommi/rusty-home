@@ -86,7 +86,7 @@ impl DeviceStateValue {
                 .minimum_storage_delta(*new)
                 .is_some_and(|delta| delta.0 > 0 && new.0.abs_diff(old.0) < delta.0.cast_unsigned()),
             (Self::CompletionTime(id, new), Self::CompletionTime(old_id, old)) if id == old_id => {
-                // Compare at the millisecond precision of persisted completion times.
+                // Keep the historical millisecond threshold for completion-time updates.
                 let change = Duration::millis((new.unix_millis() - old.unix_millis()).abs());
                 change == Duration::zero() || id.minimum_storage_delta(*new).is_some_and(|delta| change < delta)
             }

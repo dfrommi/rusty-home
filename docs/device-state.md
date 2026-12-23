@@ -8,7 +8,7 @@ Device state records measurements received from external systems. State collecti
 
 Each adapter has a persistent receive loop on the same Tokio task. `DeviceStateModule::run` selects between **source lifetimes**, not individual batches. Completing one batch must not cancel another source's pending work: Home Assistant loads initial state over HTTP, and Tado can collect availability before awaiting a second HTTP request. Each loop processes a batch synchronously, then yields so buffered input cannot monopolize the task. If a source returns `None`, the module exits and application supervision takes over.
 
-`DeviceStateService::handle_state_update` checks the latest stored value before saving. Duplicate detection uses typed equality or a change strictly below the item's minimum storage delta. Completion times compare at millisecond precision to match stored values. Stale updates are ignored. An inserted value is saved to SQLite before cache invalidation and event emission.
+`DeviceStateService::handle_state_update` checks the latest stored value before saving. Duplicate detection uses typed equality or a change strictly below the item's minimum storage delta. Completion times retain millisecond comparison precision even when the JSON contains finer timestamps. Stale updates are ignored. An inserted value is saved to SQLite before cache invalidation and event emission.
 
 - The observability queue receives inserted and duplicate points.
 - Only inserts notify the separate home-state recalculation queue. The notification carries no data; calculation reads persisted state.
@@ -22,11 +22,19 @@ SQLite history uses `device_state_tag.id`. Startup creates missing `(channel, na
 
 Identifiers and value types live in `app/src/device_state/domain/`. `StateEnumDerive` generates the corresponding ID and downcasting types; see [macros](macros.md).
 
-The SQLite adapter encodes and reconstructs measurements as `REAL`. For a new measurement type, define this mapping separately from adapter parsing and metric export (`app/src/observability/adapter/device_metrics.rs`). A new device for an existing measurement normally needs an identifier variant and adapter mapping, not another measurement type.
+SQLite stores each measurement as a JSON `TEXT` [payload](macros.md#state-payload-serialization). The matching `DeviceStateId` supplies the type. The adapter verifies the round trip before insertion, so non-finite floats encoded as `null` cannot enter history. Keep serialized names compatible with existing rows. For new types, check the numeric Parquet projection in `scripts/export_sqlite.sh` separately from metric export in `app/src/observability/adapter/device_metrics.rs`.
 
-`DeviceStateValue` also supports [payload serialization](macros.md#state-payload-serialization). This does not change SQLite storage. JSON contains only the measurement payload. Use the matching `DeviceStateId` to decode it. Numeric fan codes and boolean flags from SQLite must first be decoded into domain values. Validate JSON by decoding it before storage: `serde_json` converts non-finite floats to `null`, which cannot reconstruct a measurement.
+### Migrating legacy REAL history
+
+Stop the old application and take a consistent SQLite backup first. Run `python3 scripts/migrate_device_state.py PATH --apply` on the stopped database. Omit `--apply` for a read-only check. The script uses `series_catalog` to convert each tag in one transaction. Retired tags without a known type retain their numeric values, including signed ceiling-fan codes. The new application refuses the old schema. To roll back, restore the backup before restarting the old version.
+
+Compare local snapshots with `LEGACY_DB=before.sqlite MIGRATED_DB=after.sqlite cargo test --release -p app verify_device_migration -- --ignored --nocapture`. The Parquet export keeps the numeric `value` column for both formats. It converts boolean flags to 0/1, fan speeds to 0/2/3/4 and completion times to Unix milliseconds.
+
+After verifying the migration and before restarting, preview `python3 scripts/remove_retired_ceiling_fans.py PATH`. Add `--apply` to remove only the retired bedroom and living-room ceiling fans: `fan_activity` in both histories and `fan_speed` for the living-room device. This separate transaction removes their rows, tags and catalog entries. It refuses active or inconsistent entries. Keep all other series, including the bedroom dehumidifier and living-room air purifier.
 
 Run `cargo test --release -p app benchmark_device_payloads -- --ignored --nocapture` to compare `REAL` and validated JSON on 100,000 synthetic rows in memory. The test uses equal counts per variant and no index. It measures table size, bulk insertion and full scan with decoding, not production query latency.
+
+### Device mappings
 
 Device mappings and domain translation live under `app/src/device_state/adapter/`. See `app/src/device_state/mod.rs` for wiring and `app/src/client/` for shared protocol definitions. Inspect both the channel and the payload before changing a mapping. Confirm physical IDs, payload fields, units, and timestamp provenance with the user rather than inferring them from another device.
 

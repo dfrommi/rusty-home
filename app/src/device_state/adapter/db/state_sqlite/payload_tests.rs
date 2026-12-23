@@ -1,13 +1,70 @@
 use std::time::Instant;
 
 use rusqlite::Connection;
-use serde::de::DeserializeSeed;
 
-use super::{from_f64_value, to_f64_value};
 use crate::{
     core::{domain::Radiator, time::DateTime, unit::*},
     device_state::{DeviceStateValue as V, domain::*},
 };
+
+use super::{decode, encode};
+
+// Legacy REAL codecs for the migration check and benchmark only.
+fn to_f64_value(value: &DeviceStateValue) -> f64 {
+    match value {
+        DeviceStateValue::AllergenIndex(_, v) => v.into(),
+        DeviceStateValue::CurrentPowerUsage(_, v) => v.into(),
+        DeviceStateValue::FanActivity(_, v) => v.into(),
+        DeviceStateValue::EffectiveValveOpening(_, v) => v.into(),
+        DeviceStateValue::ValveOpeningLimit(_, v) => v.into(),
+        DeviceStateValue::LightLevel(_, v) => v.into(),
+        DeviceStateValue::ParticulateMatter(_, v) => v.into(),
+        DeviceStateValue::RelativeHumidity(_, v) => v.into(),
+        DeviceStateValue::HeatingSetPoint(_, v) => v.into(),
+        DeviceStateValue::Temperature(_, v) => v.into(),
+        DeviceStateValue::TotalEnergyConsumption(_, v) => v.into(),
+        DeviceStateValue::TotalRadiatorConsumption(_, v) => v.into(),
+        DeviceStateValue::CompletionTime(_, v) => v.unix_millis() as f64,
+        DeviceStateValue::EnergySaving(_, v)
+        | DeviceStateValue::ThermostatHeating(_, v)
+        | DeviceStateValue::ThermostatInHeatMode(_, v)
+        | DeviceStateValue::IsRunning(_, v)
+        | DeviceStateValue::Opened(_, v)
+        | DeviceStateValue::PowerAvailable(_, v)
+        | DeviceStateValue::Presence(_, v) => f64::from(*v),
+    }
+}
+
+fn from_f64_value(id: DeviceStateId, value: f64) -> DeviceStateValue {
+    fn bool_of(f: f64) -> bool {
+        f > f64::EPSILON
+    }
+
+    match id {
+        DeviceStateId::AllergenIndex(id) => DeviceStateValue::AllergenIndex(id, value.into()),
+        DeviceStateId::EnergySaving(id) => DeviceStateValue::EnergySaving(id, bool_of(value)),
+        DeviceStateId::CompletionTime(id) => {
+            DeviceStateValue::CompletionTime(id, DateTime::from_unix_millis(value.round() as i64))
+        }
+        DeviceStateId::Opened(id) => DeviceStateValue::Opened(id, bool_of(value)),
+        DeviceStateId::ParticulateMatter(id) => DeviceStateValue::ParticulateMatter(id, value.into()),
+        DeviceStateId::PowerAvailable(id) => DeviceStateValue::PowerAvailable(id, bool_of(value)),
+        DeviceStateId::Presence(id) => DeviceStateValue::Presence(id, bool_of(value)),
+        DeviceStateId::CurrentPowerUsage(id) => DeviceStateValue::CurrentPowerUsage(id, value.into()),
+        DeviceStateId::FanActivity(id) => DeviceStateValue::FanActivity(id, value.into()),
+        DeviceStateId::EffectiveValveOpening(id) => DeviceStateValue::EffectiveValveOpening(id, value.into()),
+        DeviceStateId::ValveOpeningLimit(id) => DeviceStateValue::ValveOpeningLimit(id, value.into()),
+        DeviceStateId::ThermostatHeating(id) => DeviceStateValue::ThermostatHeating(id, bool_of(value)),
+        DeviceStateId::ThermostatInHeatMode(id) => DeviceStateValue::ThermostatInHeatMode(id, bool_of(value)),
+        DeviceStateId::IsRunning(id) => DeviceStateValue::IsRunning(id, bool_of(value)),
+        DeviceStateId::LightLevel(id) => DeviceStateValue::LightLevel(id, value.into()),
+        DeviceStateId::RelativeHumidity(id) => DeviceStateValue::RelativeHumidity(id, value.into()),
+        DeviceStateId::HeatingSetPoint(id) => DeviceStateValue::HeatingSetPoint(id, value.into()),
+        DeviceStateId::Temperature(id) => DeviceStateValue::Temperature(id, value.into()),
+        DeviceStateId::TotalEnergyConsumption(id) => DeviceStateValue::TotalEnergyConsumption(id, value.into()),
+        DeviceStateId::TotalRadiatorConsumption(id) => DeviceStateValue::TotalRadiatorConsumption(id, value.into()),
+    }
+}
 
 fn samples() -> Vec<V> {
     let r = Radiator::Bedroom;
@@ -36,13 +93,6 @@ fn samples() -> Vec<V> {
         V::TotalEnergyConsumption(TotalEnergyConsumption::Fridge, KiloWattHours(123.456)),
         V::TotalRadiatorConsumption(TotalRadiatorConsumption::LivingRoomBig, HeatingUnit(1234.0)),
     ]
-}
-
-fn decode(id: DeviceStateId, json: &str) -> serde_json::Result<V> {
-    let mut de = serde_json::Deserializer::from_str(json);
-    let value = id.deserialize(&mut de)?;
-    de.end()?;
-    Ok(value)
 }
 
 #[test]
@@ -89,7 +139,7 @@ fn device_payload_validation_rejects_invalid_values() -> anyhow::Result<()> {
     for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let value = V::CurrentPowerUsage(CurrentPowerUsage::Fridge, Watt(number));
         // serde_json encodes non-finite floats as null. Validate before persisting.
-        assert!(decode(DeviceStateId::from(&value), &serde_json::to_string(&value)?).is_err());
+        assert!(encode(DeviceStateId::from(&value), &value).is_err());
     }
     Ok(())
 }
@@ -112,8 +162,7 @@ fn benchmark_device_payloads() -> anyhow::Result<()> {
             if format == "REAL" {
                 insert.execute((tag as i64, to_f64_value(value), timestamp))?;
             } else {
-                let json = serde_json::to_string(value)?;
-                decode(ids[tag], &json)?;
+                let json = encode(ids[tag], value)?;
                 insert.execute((tag as i64, json, timestamp))?;
             }
         }
@@ -141,5 +190,51 @@ fn benchmark_device_payloads() -> anyhow::Result<()> {
         assert_eq!(count, ROWS);
         eprintln!("{format}: {bytes} bytes, write {write:?}, scan {:?}", start.elapsed());
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires LEGACY_DB and MIGRATED_DB snapshots"]
+fn verify_device_migration() -> anyhow::Result<()> {
+    use crate::core::id::ExternalId;
+    use rusqlite::OpenFlags;
+    let open = |key| -> anyhow::Result<_> {
+        Ok(Connection::open_with_flags(
+            std::env::var(key)?,
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?)
+    };
+    let old = open("LEGACY_DB")?;
+    let new = open("MIGRATED_DB")?;
+    let mut ids = std::collections::HashMap::new();
+    let mut tags = new.prepare("SELECT id, channel, name FROM device_state_tag")?;
+    let mut tags = tags.query([])?;
+    while let Some(row) = tags.next()? {
+        let ext = ExternalId::new(row.get::<_, String>(1)?, row.get::<_, String>(2)?);
+        ids.insert(row.get::<_, i64>(0)?, DeviceStateId::try_from(ext).ok());
+    }
+    let sql = "SELECT id, tag_id, timestamp_us, value FROM device_state ORDER BY id";
+    let mut before = old.prepare(sql)?;
+    let mut after = new.prepare(sql)?;
+    let mut before = before.query([])?;
+    let mut after = after.query([])?;
+    let (mut typed, mut retired) = (0, 0);
+    while let Some(row) = before.next()? {
+        let migrated = after.next()?.expect("missing migrated row");
+        for column in 0..3 {
+            assert_eq!(row.get::<_, i64>(column)?, migrated.get::<_, i64>(column)?);
+        }
+        let number = row.get::<_, f64>(3)?;
+        let json = migrated.get_ref(3)?.as_str()?;
+        if let Some(id) = ids[&row.get::<_, i64>(1)?] {
+            assert_eq!(decode(id, json)?, from_f64_value(id, number));
+            typed += 1;
+        } else {
+            assert_eq!(serde_json::from_str::<f64>(json)?, number);
+            retired += 1;
+        }
+    }
+    assert!(after.next()?.is_none());
+    eprintln!("verified {typed} typed and {retired} retired rows");
     Ok(())
 }

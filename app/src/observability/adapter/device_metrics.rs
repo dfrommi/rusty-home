@@ -9,7 +9,7 @@ pub fn to_metrics(dp: DataPoint<DeviceStateValue>) -> Vec<Metric> {
     let state = DeviceStateId::from(&dp.value);
     let metric = Metric {
         id: MetricId::from(&state),
-        value: (&dp.value).into(),
+        value: metric_value(&dp.value),
         timestamp: dp.timestamp,
     };
     if let DeviceStateId::TotalRadiatorConsumption(consumption) = state {
@@ -19,6 +19,31 @@ pub fn to_metrics(dp: DataPoint<DeviceStateValue>) -> Vec<Metric> {
         vec![metric, scaled]
     } else {
         vec![metric]
+    }
+}
+
+fn metric_value(value: &DeviceStateValue) -> f64 {
+    match value {
+        DeviceStateValue::AllergenIndex(_, v) => v.into(),
+        DeviceStateValue::CurrentPowerUsage(_, v) => v.into(),
+        DeviceStateValue::FanActivity(_, v) => v.into(),
+        DeviceStateValue::EffectiveValveOpening(_, v) => v.into(),
+        DeviceStateValue::ValveOpeningLimit(_, v) => v.into(),
+        DeviceStateValue::LightLevel(_, v) => v.into(),
+        DeviceStateValue::ParticulateMatter(_, v) => v.into(),
+        DeviceStateValue::RelativeHumidity(_, v) => v.into(),
+        DeviceStateValue::HeatingSetPoint(_, v) => v.into(),
+        DeviceStateValue::Temperature(_, v) => v.into(),
+        DeviceStateValue::TotalEnergyConsumption(_, v) => v.into(),
+        DeviceStateValue::TotalRadiatorConsumption(_, v) => v.into(),
+        DeviceStateValue::CompletionTime(_, v) => v.unix_millis() as f64,
+        DeviceStateValue::EnergySaving(_, v)
+        | DeviceStateValue::ThermostatHeating(_, v)
+        | DeviceStateValue::ThermostatInHeatMode(_, v)
+        | DeviceStateValue::IsRunning(_, v)
+        | DeviceStateValue::Opened(_, v)
+        | DeviceStateValue::PowerAvailable(_, v)
+        | DeviceStateValue::Presence(_, v) => f64::from(*v),
     }
 }
 

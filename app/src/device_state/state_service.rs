@@ -103,7 +103,7 @@ impl DeviceStateService {
                 event = "device_state_changed",
                 device_type = id.ext_id().type_name(),
                 device_id = id.ext_id().variant_name(),
-                value = f64::from(&dp.value),
+                value = ?dp.value,
                 "Device state changed for {:?}: {:?}",
                 id,
                 &dp.value
@@ -164,10 +164,7 @@ fn save_outcome(incoming: &DataPoint<DeviceStateValue>, current: Option<&DataPoi
         return SaveOutcome::Stale;
     }
 
-    let incoming_value = f64::from(&incoming.value);
-    let current_value = f64::from(&current.value);
-    let minimum_delta = incoming.value.minimum_storage_delta().unwrap_or(0.0);
-    if incoming_value == current_value || (incoming_value - current_value).abs() < minimum_delta {
+    if incoming.value.is_duplicate_of(&current.value) {
         SaveOutcome::Duplicate
     } else {
         SaveOutcome::Inserted
@@ -265,6 +262,17 @@ mod tests {
         );
 
         assert_eq!(save_outcome(&incoming, Some(&current)), SaveOutcome::Stale);
+    }
+
+    #[test]
+    fn save_outcome_distinguishes_integer_readings_that_round_to_the_same_float() {
+        use crate::{core::unit::Lux, device_state::LightLevel};
+
+        let now = t!(now);
+        let reading = |lux| DataPoint::new(DeviceStateValue::LightLevel(LightLevel::Kitchen, Lux(lux)), now);
+        let current = reading(1 << 53);
+        assert_eq!(save_outcome(&current, Some(&current)), SaveOutcome::Duplicate);
+        assert_eq!(save_outcome(&reading((1 << 53) + 1), Some(&current)), SaveOutcome::Inserted);
     }
 
     #[test]

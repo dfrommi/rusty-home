@@ -8,7 +8,7 @@ Device state records measurements received from external systems. State collecti
 
 Each adapter has a persistent receive loop on the same Tokio task. `DeviceStateModule::run` selects between **source lifetimes**, not individual batches. Completing one batch must not cancel another source's pending work: Home Assistant loads initial state over HTTP, and Tado can collect availability before awaiting a second HTTP request. Each loop processes a batch synchronously, then yields so buffered input cannot monopolize the task. If a source returns `None`, the module exits and application supervision takes over.
 
-`DeviceStateService::handle_state_update` checks the latest stored value before saving. Equal values or changes within the item's minimum storage delta are duplicates; stale updates are ignored. An inserted value is saved to SQLite before cache invalidation and event emission.
+`DeviceStateService::handle_state_update` checks the latest stored value before saving. Duplicate detection uses typed equality or a change strictly below the item's minimum storage delta. Completion times compare at millisecond precision to match stored values. Stale updates are ignored. An inserted value is saved to SQLite before cache invalidation and event emission.
 
 - The observability queue receives inserted and duplicate points.
 - Only inserts notify the separate home-state recalculation queue. The notification carries no data; calculation reads persisted state.
@@ -22,7 +22,7 @@ SQLite history uses `device_state_tag.id`. Startup creates missing `(channel, na
 
 Identifiers and value types live in `app/src/device_state/domain/`. `StateEnumDerive` generates the corresponding ID and downcasting types; see [macros](macros.md).
 
-A new measurement type must support numeric storage conversion and database reconstruction as well as adapter parsing. A new device for an existing measurement normally needs an identifier variant and adapter mapping, not another measurement type.
+The SQLite adapter encodes and reconstructs measurements as `REAL`. For a new measurement type, define this mapping separately from adapter parsing and metric export (`app/src/observability/adapter/device_metrics.rs`). A new device for an existing measurement normally needs an identifier variant and adapter mapping, not another measurement type.
 
 Device mappings and domain translation live under `app/src/device_state/adapter/`. See `app/src/device_state/mod.rs` for wiring and `app/src/client/` for shared protocol definitions. Inspect both the channel and the payload before changing a mapping. Confirm physical IDs, payload fields, units, and timestamp provenance with the user rather than inferring them from another device.
 

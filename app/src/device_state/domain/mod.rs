@@ -1,6 +1,9 @@
 use r#macro::StateEnumDerive;
 
-use crate::core::{time::DateTime, unit::*};
+use crate::core::{
+    time::{DateTime, Duration},
+    unit::*,
+};
 
 mod allergen_index;
 mod completion_time;
@@ -69,49 +72,24 @@ pub enum DeviceStateValue {
 }
 
 impl DeviceStateValue {
-    /// Returns the typed minimum change for this incoming value, if this state opts into filtering.
-    pub fn minimum_storage_delta(&self) -> Option<f64> {
-        match self {
-            DeviceStateValue::CurrentPowerUsage(id, value) => id.minimum_storage_delta(*value).as_ref().map(f64::from),
-            DeviceStateValue::LightLevel(id, value) => id.minimum_storage_delta(*value).as_ref().map(f64::from),
-            DeviceStateValue::CompletionTime(id, value) => {
-                //DateTime is stored as millis in DB. Breaks encapsuliation a bit
-                id.minimum_storage_delta(*value).as_ref().map(|d| d.as_millis() as f64)
-            }
-            _ => None,
+    pub fn is_duplicate_of(&self, current: &Self) -> bool {
+        if self == current {
+            return true;
         }
-    }
-}
 
-impl From<&DeviceStateValue> for f64 {
-    fn from(value: &DeviceStateValue) -> Self {
-        match value {
-            DeviceStateValue::AllergenIndex(_, v) => v.into(),
-            DeviceStateValue::CurrentPowerUsage(_, v) => v.into(),
-            DeviceStateValue::FanActivity(_, v) => v.into(),
-            DeviceStateValue::EffectiveValveOpening(_, v) => v.into(),
-            DeviceStateValue::ValveOpeningLimit(_, v) => v.into(),
-            DeviceStateValue::LightLevel(_, v) => v.into(),
-            DeviceStateValue::ParticulateMatter(_, v) => v.into(),
-            DeviceStateValue::RelativeHumidity(_, v) => v.into(),
-            DeviceStateValue::HeatingSetPoint(_, v) => v.into(),
-            DeviceStateValue::Temperature(_, v) => v.into(),
-            DeviceStateValue::TotalEnergyConsumption(_, v) => v.into(),
-            DeviceStateValue::TotalRadiatorConsumption(_, v) => v.into(),
-            DeviceStateValue::CompletionTime(_, v) => v.unix_millis() as f64,
-            DeviceStateValue::EnergySaving(_, v)
-            | DeviceStateValue::ThermostatHeating(_, v)
-            | DeviceStateValue::ThermostatInHeatMode(_, v)
-            | DeviceStateValue::IsRunning(_, v)
-            | DeviceStateValue::Opened(_, v)
-            | DeviceStateValue::PowerAvailable(_, v)
-            | DeviceStateValue::Presence(_, v) => {
-                if *v {
-                    1.0
-                } else {
-                    0.0
-                }
+        match (self, current) {
+            (Self::CurrentPowerUsage(id, new), Self::CurrentPowerUsage(old_id, old)) if id == old_id => id
+                .minimum_storage_delta(*new)
+                .is_some_and(|delta| Watt((new.0 - old.0).abs()) < delta),
+            (Self::LightLevel(id, new), Self::LightLevel(old_id, old)) if id == old_id => id
+                .minimum_storage_delta(*new)
+                .is_some_and(|delta| delta.0 > 0 && new.0.abs_diff(old.0) < delta.0.cast_unsigned()),
+            (Self::CompletionTime(id, new), Self::CompletionTime(old_id, old)) if id == old_id => {
+                // Compare at the millisecond precision of persisted completion times.
+                let change = Duration::millis((new.unix_millis() - old.unix_millis()).abs());
+                change == Duration::zero() || id.minimum_storage_delta(*new).is_some_and(|delta| change < delta)
             }
+            _ => false,
         }
     }
 }

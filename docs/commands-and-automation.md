@@ -39,7 +39,7 @@ Rules return `Skip`, `Execute(command)`, `ExecuteTrigger(command, trigger_id)`, 
 
 All actions implement `Rule::evaluate`. See the trait and `HomeAction` dispatch in `app/src/automation/action/mod.rs`.
 
-`ctx.last_activation(self)` returns the snapshot time when this action last won this target. The key combines the command target with the action's external ID, so a shared rule can have different histories on different resources. The automation loop keeps history in memory across plans. A win counts before dispatch, even if execution fails, is debounced, or is already reflected. Skipped, failed, and unreached rules do not update history.
+`ctx.last_activation(self)` returns the snapshot time when this action last won this target. Automation builds the plans once at startup. Each plan keeps its own in-memory history keyed by the action’s external ID. A shared rule can therefore have different histories on different resources. A win counts before dispatch, even if execution fails, is debounced, or is already reflected. Skipped, failed, and unreached rules do not update history.
 
 `decide` selects the first command for one resource without changing history or dispatching. `select_and_record` records the winner, then `process_resource` awaits execution before the next resource. The planner updates trigger execution-start and expiry bookkeeping after evaluating plans. See [triggers](triggers.md).
 

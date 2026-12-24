@@ -12,10 +12,16 @@ use crate::core::domain::Radiator;
 use crate::home_state::FanActivity;
 use crate::trigger::{Door, OnOffDevice};
 
+pub struct ResourcePlan {
+    pub target: CommandTarget,
+    pub rules: Vec<HomeAction>,
+    pub history: super::context::ActionHistory,
+}
+
 /// Single source of truth: what controls each device and in what order.
 /// The first rule to produce a command wins. The global default is appended below.
-pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
-    let mut plan: Vec<(CommandTarget, Vec<HomeAction>)> = vec![
+pub fn resource_plans() -> Vec<ResourcePlan> {
+    let plans: Vec<(CommandTarget, Vec<HomeAction>)> = vec![
         // --- Power devices ---
         (
             SetPowerTarget {
@@ -132,11 +138,17 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
         ),
     ];
 
-    for (_, rules) in &mut plan {
-        rules.push(FollowDefaultSetting::GlobalDefault.into());
-    }
-
-    plan
+    plans
+        .into_iter()
+        .map(|(target, mut rules)| {
+            rules.push(FollowDefaultSetting::GlobalDefault.into());
+            ResourcePlan {
+                target,
+                rules,
+                history: Default::default(),
+            }
+        })
+        .collect()
 }
 
 fn heating_plan(radiator: Radiator) -> (CommandTarget, Vec<HomeAction>) {
@@ -161,9 +173,9 @@ mod tests {
     fn every_radiator_pauses_for_ventilation_before_following_its_target() {
         for radiator in Radiator::variants() {
             let target: CommandTarget = SetHeatingTarget { device: *radiator }.into();
-            let (_, rules) = resource_plans()
+            let ResourcePlan { rules, .. } = resource_plans()
                 .into_iter()
-                .find(|(candidate, _)| candidate == &target)
+                .find(|plan| plan.target == target)
                 .expect("radiator heating plan");
             assert!(matches!(
                 rules.as_slice(),
@@ -184,9 +196,13 @@ mod tests {
             device: crate::command::Lock::BuildingEntrance,
         }
         .into();
-        let (planned_target, rules) = resource_plans()
+        let ResourcePlan {
+            target: planned_target,
+            rules,
+            ..
+        } = resource_plans()
             .into_iter()
-            .find(|(candidate, _)| candidate == &target)
+            .find(|plan| plan.target == target)
             .expect("building buzzer plan");
 
         assert_eq!(planned_target.to_default_command(), None);
@@ -200,7 +216,8 @@ mod tests {
     fn notification_plans_are_keyed_by_their_lockable_targets() {
         let plans = resource_plans();
         let mut targets = HashSet::new();
-        for (target, _) in &plans {
+        for plan in &plans {
+            let target = &plan.target;
             assert!(targets.insert(target.clone()), "duplicate resource plan for {target}");
         }
 
@@ -208,9 +225,9 @@ mod tests {
             device: NotificationLight::LivingRoom,
         }
         .into();
-        let (_, light_rules) = plans
+        let ResourcePlan { rules: light_rules, .. } = plans
             .iter()
-            .find(|(target, _)| target == &light_target)
+            .find(|plan| plan.target == light_target)
             .expect("living-room notification light plan");
         assert!(matches!(
             light_rules.first(),
@@ -220,12 +237,13 @@ mod tests {
 
         for recipient in [PushRecipient::Dennis, PushRecipient::Sabine] {
             let phone_target: CommandTarget = PushNotifyTarget::WindowOpened(recipient).into();
-            assert!(plans.iter().any(|(target, _)| target == &phone_target));
+            assert!(plans.iter().any(|plan| plan.target == phone_target));
         }
 
         let washing_machine_target: CommandTarget = PushNotifyTarget::WashingMachine(PushRecipient::Dennis).into();
-        assert!(plans.iter().any(|(target, rules)| {
-            target == &washing_machine_target
+        assert!(plans.iter().any(|plan| {
+            let rules = &plan.rules;
+            plan.target == washing_machine_target
                 && matches!(
                     rules.first(),
                     Some(HomeAction::InformDeviceState(InformDeviceState::WashingMachine(
@@ -244,9 +262,11 @@ mod tests {
             device: PowerToggle::Dehumidifier,
         }
         .into();
-        let (_, bathroom_rules) = plans
+        let ResourcePlan {
+            rules: bathroom_rules, ..
+        } = plans
             .iter()
-            .find(|(target, _)| target == &bathroom_target)
+            .find(|plan| plan.target == bathroom_target)
             .expect("bathroom dehumidifier plan");
         assert!(matches!(
             bathroom_rules.as_slice(),
@@ -262,9 +282,11 @@ mod tests {
             device: Fan::BedroomDehumidifier,
         }
         .into();
-        let (_, bedroom_rules) = plans
+        let ResourcePlan {
+            rules: bedroom_rules, ..
+        } = plans
             .iter()
-            .find(|(target, _)| target == &bedroom_target)
+            .find(|plan| plan.target == bedroom_target)
             .expect("bedroom dehumidifier plan");
         assert!(matches!(
             bedroom_rules.as_slice(),
@@ -284,9 +306,9 @@ mod tests {
             device: PowerToggle::LivingRoomTvAmbilight,
         }
         .into();
-        let (_, rules) = resource_plans()
+        let ResourcePlan { rules, .. } = resource_plans()
             .into_iter()
-            .find(|(candidate, _)| candidate == &target)
+            .find(|plan| plan.target == target)
             .expect("living-room Ambilight plan");
 
         assert!(matches!(

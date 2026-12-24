@@ -41,10 +41,10 @@ impl HeatingRun {
         }
     }
 
-    fn plan(&self, activations: &mut ActivationHistory) -> Result<(HeatingTargetState, Option<UserTriggerId>)> {
+    fn plan(&self, plans: &mut [ResourcePlan]) -> Result<(HeatingTargetState, Option<UserTriggerId>)> {
         let radiator = self.radiator;
         let target = CommandTarget::from(SetHeatingTarget { device: radiator });
-        let (_, actions) = resource_plans().into_iter().find(|(t, _)| t == &target).unwrap();
+        let plan = plans.iter_mut().find(|p| p.target == target).unwrap();
         let values = [
             HomeStateValue::Ventilation(
                 Ventilation::Room(radiator.heating_zone().room_with_window()),
@@ -71,9 +71,8 @@ impl HeatingRun {
             })
             .collect();
         let snapshot = StateSnapshot::new(StateCalculationResult::new(self.snapshot_time, data));
-        let history = activations.entry(target.clone()).or_default();
         let ctx = RuleEvaluationContext::new(snapshot, vec![]);
-        let decision = select_and_record(&target, &actions, &ctx, history)?
+        let decision = select_and_record(&target, &plan.rules, &ctx, &mut plan.history)?
             .ok_or_else(|| anyhow::anyhow!("No heating command"))?;
         let Command::SetHeating(command) = decision.command else {
             anyhow::bail!("Expected heating command")
@@ -85,21 +84,21 @@ impl HeatingRun {
 
 #[test]
 fn ventilation_defers_comfort_and_each_living_room_radiator_initializes_once() -> Result<()> {
-    let mut history = ActivationHistory::new();
+    let mut plans = resource_plans();
     let mut run = HeatingRun::idle(Radiator::LivingRoomBig, HeatingMode::Comfort);
     run.ventilating = true;
-    assert_eq!(run.plan(&mut history)?.0, HeatingTargetState::Off);
+    assert_eq!(run.plan(&mut plans)?.0, HeatingTargetState::Off);
     run.ventilating = false;
     for radiator in [Radiator::LivingRoomBig, Radiator::LivingRoomSmall] {
         run.radiator = radiator;
         assert!(matches!(
-            run.plan(&mut history)?.0,
+            run.plan(&mut plans)?.0,
             HeatingTargetState::Heat {
                 demand: Percent(12.0),
                 ..
             }
         ));
-        assert_eq!(run.plan(&mut history)?.0, HeatingTargetState::Off);
+        assert_eq!(run.plan(&mut plans)?.0, HeatingTargetState::Off);
     }
     Ok(())
 }
@@ -107,21 +106,21 @@ fn ventilation_defers_comfort_and_each_living_room_radiator_initializes_once() -
 #[test]
 fn initial_off_consumes_entry_even_if_heat_becomes_possible_later() -> Result<()> {
     for (permitted, opening) in [(false, 12.0), (true, 0.0)] {
-        let mut history = ActivationHistory::new();
+        let mut plans = resource_plans();
         let mut run = HeatingRun::idle(Radiator::Kitchen, HeatingMode::Comfort);
         run.permitted = permitted;
         run.opening = opening;
-        assert_eq!(run.plan(&mut history)?.0, HeatingTargetState::Off);
+        assert_eq!(run.plan(&mut plans)?.0, HeatingTargetState::Off);
         run.permitted = true;
         run.opening = 12.0;
-        assert_eq!(run.plan(&mut history)?.0, HeatingTargetState::Off);
+        assert_eq!(run.plan(&mut plans)?.0, HeatingTargetState::Off);
     }
     Ok(())
 }
 
 #[test]
 fn same_setpoint_new_manual_trigger_initializes_again_and_both_actions_keep_the_id() -> Result<()> {
-    let mut history = ActivationHistory::new();
+    let mut plans = resource_plans();
     let mut run = HeatingRun::idle(Radiator::Kitchen, HeatingMode::Comfort);
     for id in [UserTriggerId::from(1), UserTriggerId::from(2)] {
         run.mode = HeatingMode::Manual {
@@ -129,10 +128,10 @@ fn same_setpoint_new_manual_trigger_initializes_again_and_both_actions_keep_the_
             trigger_id: id.clone(),
         };
         run.since = run.snapshot_time;
-        let (target, trigger) = run.plan(&mut history)?;
+        let (target, trigger) = run.plan(&mut plans)?;
         assert!(matches!(target, HeatingTargetState::Heat { .. }));
         assert_eq!(trigger, Some(id.clone()));
-        assert_eq!(run.plan(&mut history)?, (HeatingTargetState::Off, Some(id)));
+        assert_eq!(run.plan(&mut plans)?, (HeatingTargetState::Off, Some(id)));
         run.snapshot_time = run.snapshot_time + t!(1 minutes);
     }
     Ok(())
@@ -146,15 +145,12 @@ fn sleep_initializes_only_the_bedroom() -> Result<()> {
         (Radiator::Bedroom, HeatingMode::EnergySaving),
     ] {
         assert_eq!(
-            HeatingRun::idle(radiator, mode).plan(&mut ActivationHistory::new())?.0,
+            HeatingRun::idle(radiator, mode).plan(&mut resource_plans())?.0,
             HeatingTargetState::Off
         );
     }
     let run = HeatingRun::idle(Radiator::Bedroom, HeatingMode::Sleep);
-    assert!(matches!(
-        run.plan(&mut ActivationHistory::new())?.0,
-        HeatingTargetState::Heat { .. }
-    ));
+    assert!(matches!(run.plan(&mut resource_plans())?.0, HeatingTargetState::Heat { .. }));
     Ok(())
 }
 
@@ -162,6 +158,6 @@ fn sleep_initializes_only_the_bedroom() -> Result<()> {
 fn explicit_off_keeps_the_trigger_and_does_not_initialize_with_the_displayed_target() -> Result<()> {
     let id = UserTriggerId::from(1);
     let run = HeatingRun::idle(Radiator::Kitchen, HeatingMode::Off { trigger_id: id.clone() });
-    assert_eq!(run.plan(&mut ActivationHistory::new())?, (HeatingTargetState::Off, Some(id)));
+    assert_eq!(run.plan(&mut resource_plans())?, (HeatingTargetState::Off, Some(id)));
     Ok(())
 }

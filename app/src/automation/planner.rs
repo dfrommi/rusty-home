@@ -1,6 +1,6 @@
+use super::resource_plan::ResourcePlan;
 use anyhow::Result;
 use infrastructure::TraceContext;
-use std::collections::HashMap;
 use tracing::Instrument;
 
 use crate::automation::{HomeAction, RuleEvaluationContext, RuleResult, context::ActionHistory};
@@ -8,8 +8,6 @@ use crate::command::{Command, CommandClient, CommandExecutionResult, CommandTarg
 use crate::core::id::ExternalId;
 use crate::home_state::StateSnapshot;
 use crate::trigger::{TriggerClient, UserTriggerId};
-
-pub type ActivationHistory = HashMap<CommandTarget, ActionHistory>;
 
 pub struct Decision {
     source: ExternalId,
@@ -30,7 +28,7 @@ pub async fn plan_for_home(
     snapshot: &StateSnapshot,
     command_client: &CommandClient,
     trigger_client: &TriggerClient,
-    activations: &mut ActivationHistory,
+    plans: &mut [ResourcePlan],
 ) -> anyhow::Result<()> {
     if let Some(correlation_id) = snapshot.correlation_id() {
         TraceContext::current().link_to(correlation_id);
@@ -45,9 +43,13 @@ pub async fn plan_for_home(
     let context = RuleEvaluationContext::new(snapshot.clone(), active_triggers);
     let mut active_trigger_ids = Vec::new();
 
-    for (resource, rules) in crate::automation::resource_plans() {
-        let history = activations.entry(resource.clone()).or_default();
-        match process_resource(&resource, &rules, &context, history, command_client).await {
+    for ResourcePlan {
+        target: resource,
+        rules,
+        history,
+    } in plans
+    {
+        match process_resource(resource, rules, &context, history, command_client).await {
             Ok(result) => {
                 if result.executed {
                     TraceContext::current().set_ok();
@@ -170,6 +172,7 @@ mod tests {
         home_state::{HomeStateId, HomeStateValue, RiskOfMould, StateCalculationResult},
         t,
     };
+    use std::collections::HashMap;
 
     #[test]
     fn bathroom_mould_risk_turns_power_on_and_no_risk_falls_through_to_off() -> Result<()> {
@@ -208,42 +211,31 @@ mod tests {
 
     #[test]
     fn default_claim_is_visible_only_on_its_resource_in_the_next_run() -> Result<()> {
-        let plans = resource_plans();
-        let mut history = ActivationHistory::new();
+        let mut plans = resource_plans();
+        let action: HomeAction = FollowDefaultSetting::GlobalDefault.into();
         let first = RuleEvaluationContext::new(StateSnapshot::default(), vec![]);
-        let action = plans[0].1.last().unwrap();
-        let mut targets = plans
-            .iter()
-            .map(|(target, _)| target)
-            .filter(|target| target.to_default_command().is_some());
-        let target = targets.next().unwrap();
-        let other = targets.next().unwrap();
-        let no_default = plans
-            .iter()
-            .map(|(target, _)| target)
-            .find(|target| target.to_default_command().is_none())
-            .unwrap();
-        for resource in [target, no_default] {
-            select_and_record(
-                resource,
-                std::slice::from_ref(action),
-                &first,
-                history.entry(resource.clone()).or_default(),
-            )?;
-        }
-        assert_eq!(first.last_activation(action), None);
         let next = RuleEvaluationContext::new(StateSnapshot::default(), vec![]);
-        for (resource, expected) in [
-            (target, Some(first.snapshot().timestamp())),
-            (other, None),
-            (no_default, None),
-        ] {
-            assert_eq!(
-                next.with_activations(history.entry(resource.clone()).or_default())
-                    .last_activation(action),
-                expected
-            );
-        }
+        let mut defaults = plans.iter_mut().filter(|p| p.target.to_default_command().is_some());
+        let winner = defaults.next().unwrap();
+        let other = defaults.next().unwrap();
+        select_and_record(&winner.target, std::slice::from_ref(&action), &first, &mut winner.history)?;
+        assert_eq!(
+            next.with_activations(&winner.history).last_activation(&action),
+            Some(first.snapshot().timestamp())
+        );
+        assert_eq!(next.with_activations(&other.history).last_activation(&action), None);
+
+        let without_default = plans
+            .iter_mut()
+            .find(|p| p.target.to_default_command().is_none())
+            .unwrap();
+        select_and_record(
+            &without_default.target,
+            std::slice::from_ref(&action),
+            &first,
+            &mut without_default.history,
+        )?;
+        assert_eq!(next.with_activations(&without_default.history).last_activation(&action), None);
         Ok(())
     }
 }

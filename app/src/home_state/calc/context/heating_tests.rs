@@ -47,9 +47,9 @@ async fn temperatures_and_activity_drive_the_radiator_command() -> anyhow::Resul
     let radiator = Radiator::LivingRoomBig;
     let zone = radiator.heating_zone();
     let target = CommandTarget::from(SetHeatingTarget { device: radiator });
-    let (_, actions) = resource_plans()
+    let plan = resource_plans()
         .into_iter()
-        .find(|(t, _)| t == &target)
+        .find(|p| p.target == target)
         .ok_or_else(|| anyhow::anyhow!("Missing radiator plan"))?;
     DateTime::from_static_iso("2026-01-01T12:00:00Z")
         .eval_timeshifted(async {
@@ -90,7 +90,7 @@ async fn temperatures_and_activity_drive_the_radiator_command() -> anyhow::Resul
                 let snapshot = StateSnapshot::new(result);
                 let rules = RuleEvaluationContext::new(snapshot, vec![]);
                 let decision =
-                    decide(&target, &actions, &rules)?.ok_or_else(|| anyhow::anyhow!("No heating command"))?;
+                    decide(&target, &plan.rules, &rules)?.ok_or_else(|| anyhow::anyhow!("No heating command"))?;
                 assert_eq!(decision.trigger_id, None);
                 let Command::SetHeating(command) = decision.command else {
                     anyhow::bail!("Expected heating command")

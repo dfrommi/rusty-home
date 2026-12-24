@@ -5,7 +5,7 @@ mod persistence;
 pub use calc::{StateCalculationResult, StateSnapshot};
 use infrastructure::{EventEmitter, EventListener};
 pub use items::*;
-use std::sync::{Arc, Mutex};
+use tokio::sync::watch;
 
 use crate::core::time::{DateTime, Duration};
 use crate::core::{timeseries::DataPoint, unit::DegreeCelsius};
@@ -13,26 +13,27 @@ use crate::device_state::DeviceStateClient;
 use crate::home_state::calc::calculate_next_result;
 use crate::trigger::{TriggerClient, TriggerEvent};
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct HomeStateClient {
-    latest: Arc<Mutex<Option<StateSnapshot>>>,
+    latest: watch::Receiver<Option<StateSnapshot>>,
 }
 
 impl HomeStateClient {
     #[cfg(test)]
     pub fn with_snapshot(snapshot: StateSnapshot) -> Self {
         Self {
-            latest: Arc::new(Mutex::new(Some(snapshot))),
+            latest: watch::channel(Some(snapshot)).1,
         }
     }
 
     pub fn snapshot(&self) -> Option<StateSnapshot> {
-        self.latest.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.latest.borrow().clone()
+    }
+
+    pub fn into_snapshots(self) -> watch::Receiver<Option<StateSnapshot>> {
+        self.latest
     }
 }
-
-#[derive(Clone)]
-pub struct SnapshotUpdated;
 
 pub struct HomeStateModule {
     history: persistence::HomeStateHistory,
@@ -42,8 +43,7 @@ pub struct HomeStateModule {
     trigger_client: TriggerClient,
     device_state_rx: EventListener<()>,
     trigger_rx: EventListener<TriggerEvent>,
-    client: HomeStateClient,
-    snapshots: EventEmitter<SnapshotUpdated>,
+    snapshots: watch::Sender<Option<StateSnapshot>>,
     updates: EventEmitter<DataPoint<HomeStateValue>>,
     changes: EventEmitter<HomeStateValue>,
     temperatures: EventEmitter<(Temperature, DegreeCelsius)>,
@@ -57,7 +57,6 @@ impl HomeStateModule {
         trigger_rx: EventListener<TriggerEvent>,
         trigger_client: TriggerClient,
         device_state: DeviceStateClient,
-        snapshots: EventEmitter<SnapshotUpdated>,
         updates: EventEmitter<DataPoint<HomeStateValue>>,
         changes: EventEmitter<HomeStateValue>,
         temperatures: EventEmitter<(Temperature, DegreeCelsius)>,
@@ -71,8 +70,7 @@ impl HomeStateModule {
             trigger_client,
             device_state_rx,
             trigger_rx,
-            client: HomeStateClient::default(),
-            snapshots,
+            snapshots: watch::channel(None).0,
             updates,
             changes,
             temperatures,
@@ -80,7 +78,9 @@ impl HomeStateModule {
     }
 
     pub fn client(&self) -> HomeStateClient {
-        self.client.clone()
+        HomeStateClient {
+            latest: self.snapshots.subscribe(),
+        }
     }
 
     pub async fn run(mut self) {
@@ -117,8 +117,9 @@ impl HomeStateModule {
 
         // Compare the first publication with restored values.
         let previous = self
-            .client
-            .snapshot()
+            .snapshots
+            .borrow()
+            .clone()
             .unwrap_or_else(|| StateSnapshot::new(&old_result));
         let duration = self.duration.clone();
         let device_state = self.device_state.clone();
@@ -137,7 +138,7 @@ impl HomeStateModule {
 
     #[tracing::instrument(skip_all)]
     fn emit_events(&self, new_snapshot: &StateSnapshot, previous: &StateSnapshot) {
-        *self.client.latest.lock().unwrap_or_else(|e| e.into_inner()) = Some(new_snapshot.clone());
+        self.snapshots.send_replace(Some(new_snapshot.clone()));
 
         for state in HomeStateId::variants() {
             if let Some(data_point) = new_snapshot.get(state) {
@@ -154,8 +155,6 @@ impl HomeStateModule {
                 }
             }
         }
-
-        self.snapshots.send(SnapshotUpdated);
     }
 }
 
@@ -192,7 +191,6 @@ mod tests {
         let (changes_tx, mut changes) = event_channel(8, "changes");
         let (temperatures_tx, mut temperatures) = event_channel(8, "temperatures");
         let (updates_tx, updates) = event_channel(4, "updates");
-        let (snapshots_tx, snapshots) = event_channel(8, "snapshots");
         let module = HomeStateModule::new(
             db.clone(),
             t!(1 hours),
@@ -200,7 +198,6 @@ mod tests {
             trigger_rx,
             triggers.client(),
             devices,
-            snapshots_tx,
             updates_tx,
             changes_tx,
             temperatures_tx,
@@ -231,7 +228,7 @@ mod tests {
         module.emit_events(&first, &StateSnapshot::default());
         module.emit_events(&first, &client.snapshot().context("missing first snapshot")?);
         assert_eq!(updates.len(), 4);
-        assert_eq!(snapshots.len(), 2);
+        assert_eq!(module.client().snapshot().unwrap().timestamp(), now);
         assert_eq!(changes.len(), 2);
         assert!([changes.try_recv()?, changes.try_recv()?].contains(&current));
         assert_eq!(temperatures.try_recv()?, (id, DegreeCelsius(21.0)));
@@ -248,7 +245,7 @@ mod tests {
         let next = StateCalculationResult::new(now, [(id.into(), next_frame)].into());
         module.emit_events(&StateSnapshot::new(next), &snapshot);
         assert_eq!(updates.len(), 4);
-        assert_eq!(snapshots.len(), 3);
+
         assert_eq!(changes.try_recv()?, next_value);
         assert_eq!(temperatures.try_recv()?, (id, DegreeCelsius(22.0)));
         assert_eq!(

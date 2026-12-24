@@ -7,7 +7,7 @@ Two input paths converge on home-state calculation, which drives automation and 
 1. **Device input:** MQTT and HTTP adapters feed [device state](device-state.md). Stateful protocol integrations may cross an [anti-corruption layer](acl.md) before translation to device state. Accepted changes are persisted before notifications drive recalculation.
 2. **User input:** HomeKit and remote frontends feed [triggers](triggers.md), which persist requests and emit `TriggerAdded`.
 3. **Derivation:** [Home state](home-state.md) combines measurements, other derived values, and triggers into a snapshot. It recalculates on device changes, new triggers, and its regular timer.
-4. **Planning:** The automation runner evaluates priority-ordered resource plans against the latest snapshot on `SnapshotUpdated` or its own 30-second timer. Pending notifications produce one plan.
+4. **Planning:** The automation runner evaluates priority-ordered resource plans against the latest snapshot on publication through Tokio `watch` or its own 30-second timer. Pending publications produce one plan.
 5. **Execution:** `CommandClient` classifies the requested effect and checks the latest successful execution. `CommandDispatcher` selects one backend capability and physical target.
 6. **Feedback:** External device reports return through device-state adapters. Automation creates notification commands, and the command context dispatches them through the selected backend.
 

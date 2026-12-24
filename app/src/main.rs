@@ -41,7 +41,6 @@ pub async fn main() -> anyhow::Result<()> {
     let (reports_tx, reports_rx) = event_channel(4_096, "device_state.thermostat_reports");
     let (device_changes_tx, device_changes_rx) = event_channel(16_384, "home_state.device_changes");
     let (trigger_tx, trigger_rx) = event_channel(4_096, "home_state.triggers");
-    let (snapshots_tx, snapshots_rx) = event_channel(4_096, "automation.snapshots");
     let (home_changes_tx, home_changes_rx) = event_channel(16_384, "homekit.changes");
     let (temperatures_tx, temperatures_rx) = event_channel(4_096, "thermostat.room_temperatures");
     let (device_updates_tx, device_updates_rx) = event_channel(32_768, "metrics.device_updates");
@@ -86,7 +85,6 @@ pub async fn main() -> anyhow::Result<()> {
         trigger_rx,
         trigger_module.client(),
         device_state_module.client(),
-        snapshots_tx,
         home_updates_tx,
         home_changes_tx,
         temperatures_tx,
@@ -96,12 +94,8 @@ pub async fn main() -> anyhow::Result<()> {
 
     let command_module = CommandModule::new(tasmota, z2m.clone(), lgtv, ha.clone(), &settings.nuki, thermostat_client);
 
-    let automation_module = AutomationModule::new(
-        snapshots_rx,
-        home_state_module.client(),
-        command_module.client(),
-        trigger_module.client(),
-    );
+    let automation_module =
+        AutomationModule::new(home_state_module.client(), command_module.client(), trigger_module.client());
 
     let homekit_module = settings
         .homebridge

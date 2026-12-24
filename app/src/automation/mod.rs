@@ -5,12 +5,12 @@ mod resource_plan;
 
 pub use action::{HomeAction, RuleResult};
 pub use context::RuleEvaluationContext;
-use infrastructure::EventListener;
 pub use resource_plan::resource_plans;
+use tokio::sync::watch;
 
 use crate::{
     command::CommandClient,
-    home_state::{HomeStateClient, SnapshotUpdated, StateSnapshot},
+    home_state::{HomeStateClient, StateSnapshot},
     trigger::TriggerClient,
 };
 
@@ -19,60 +19,47 @@ pub use planner::decide;
 use planner::plan_for_home;
 
 pub struct AutomationModule {
-    home_state_rx: EventListener<SnapshotUpdated>,
     home_state: HomeStateClient,
     command_client: CommandClient,
     trigger_client: TriggerClient,
 }
 
 impl AutomationModule {
-    pub fn new(
-        home_state_rx: EventListener<SnapshotUpdated>,
-        home_state: HomeStateClient,
-        command_client: CommandClient,
-        trigger_client: TriggerClient,
-    ) -> Self {
+    pub fn new(home_state: HomeStateClient, command_client: CommandClient, trigger_client: TriggerClient) -> Self {
         Self {
-            home_state_rx,
             home_state,
             command_client,
             trigger_client,
         }
     }
 
-    pub async fn run(mut self) {
-        let mut timer = tokio::time::interval(std::time::Duration::from_secs(30));
-        // Planning reconciles the latest state. Missed ticks are stale and must not create a recovery burst.
-        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    pub async fn run(self) {
         let mut activations = Default::default();
-        // Finish planning outside select! so another event cannot cancel a command.
-        while let Some(snapshot) = next_snapshot(&mut self.home_state_rx, &self.home_state, &mut timer).await {
+        run_plans(self.home_state.into_snapshots(), async move |snapshot| {
             if let Err(error) =
                 plan_for_home(&snapshot, &self.command_client, &self.trigger_client, &mut activations).await
             {
                 tracing::error!("Error during planning: {:?}", error);
             }
-        }
+        })
+        .await;
     }
 }
 
-async fn next_snapshot(
-    updates: &mut EventListener<SnapshotUpdated>,
-    home_state: &HomeStateClient,
-    timer: &mut tokio::time::Interval,
-) -> Option<StateSnapshot> {
+async fn run_plans(mut snapshots: watch::Receiver<Option<StateSnapshot>>, mut plan: impl AsyncFnMut(StateSnapshot)) {
+    let mut timer = tokio::time::interval(std::time::Duration::from_secs(30));
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
             biased;
             _ = timer.tick() => {}
-            event = updates.recv() => { event?; }
+            result = snapshots.changed() => if result.is_err() { return; }
         }
-        // Drain only the pending backlog. New arrivals must not starve planning.
-        for _ in 0..updates.len() {
-            let _ = updates.try_recv();
-        }
-        if let Some(snapshot) = home_state.snapshot() {
-            return Some(snapshot);
+        // Consume pending updates even on a tick. Release the watch lock before planning.
+        let latest = snapshots.borrow_and_update().clone();
+        if let Some(snapshot) = latest {
+            // Never race command execution against updates or reconciliation.
+            plan(snapshot).await;
         }
     }
 }
@@ -84,24 +71,52 @@ mod tests {
     use tokio::time::{Duration, Instant};
 
     #[tokio::test(start_paused = true)]
-    async fn backlog_and_due_timer_produce_one_plan_for_the_latest_state() {
+    async fn startup_and_due_updates_reconcile_once_then_every_thirty_seconds() {
         let start = Instant::now();
-        let mut timer = tokio::time::interval(Duration::from_secs(30));
-        let (tx, mut rx) = tokio::sync::mpsc::channel(5);
-        let now = t!(now);
-        let client =
-            HomeStateClient::with_snapshot(StateSnapshot::new(StateCalculationResult::new(now, Default::default())));
-        for _ in 0..5 {
-            assert!(tx.try_send(SnapshotUpdated).is_ok());
-        }
-        assert_eq!(
-            next_snapshot(&mut rx, &client, &mut timer).await.map(|s| s.timestamp()),
-            Some(now)
-        );
-        assert_eq!(start.elapsed(), Duration::ZERO);
-        assert!(next_snapshot(&mut rx, &client, &mut timer).await.is_some());
-        assert_eq!(start.elapsed(), Duration::from_secs(30));
-        drop(tx);
-        assert!(next_snapshot(&mut rx, &client, &mut timer).await.is_none());
+        let (tx, rx) = watch::channel(None);
+        tx.send_replace(Some(StateSnapshot::default()));
+        let mut drop_tx = Some(tx);
+        let mut runs = vec![];
+        run_plans(rx, async |_| {
+            runs.push(start.elapsed());
+            if runs.len() == 2 {
+                drop_tx.take();
+            }
+        })
+        .await;
+        assert_eq!(runs, [Duration::ZERO, Duration::from_secs(30)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn updates_and_missed_ticks_do_not_cancel_a_running_plan() {
+        let (tx, rx) = watch::channel(None);
+        let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
+        let (release, mut gate) = tokio::sync::oneshot::channel();
+        let mut completed = vec![];
+        let mut blocked = true;
+        let runner = run_plans(rx, async |snapshot| {
+            started.send(snapshot.timestamp()).unwrap();
+            if blocked {
+                blocked = false;
+                (&mut gate).await.unwrap();
+            }
+            completed.push(snapshot.timestamp());
+        });
+        let first = t!(now);
+        let last = t!(in 2 minutes);
+        let publisher = async move {
+            tokio::task::yield_now().await;
+            let publish =
+                |time| tx.send_replace(Some(StateSnapshot::new(StateCalculationResult::new(time, Default::default()))));
+            publish(first);
+            assert_eq!(starts.recv().await, Some(first));
+            publish(t!(in 1 minutes));
+            tokio::time::sleep(Duration::from_secs(65)).await;
+            publish(last);
+            release.send(()).unwrap();
+            assert_eq!(starts.recv().await, Some(last));
+        };
+        tokio::join!(runner, publisher);
+        assert_eq!(completed, [first, last]);
     }
 }

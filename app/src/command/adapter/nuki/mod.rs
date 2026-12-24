@@ -1,4 +1,4 @@
-use super::metrics::{CommandMetric, CommandTargetSystem};
+use super::metrics::{CommandTargetSystem, record_command_execution};
 use infrastructure::HttpClientConfig;
 use reqwest_middleware::ClientWithMiddleware;
 
@@ -34,11 +34,7 @@ impl NukiCommandExecutor {
         let body: serde_json::Value = response.json().await?;
 
         if body.get("success").and_then(|v| v.as_bool()) == Some(true) {
-            CommandMetric::Executed {
-                device_id: nuki_id.to_string(),
-                system: CommandTargetSystem::Nuki,
-            }
-            .record();
+            record_command_execution(CommandTargetSystem::Nuki, nuki_id);
             Ok(())
         } else {
             anyhow::bail!("Nuki bridge returned non-success: {:?}", body);

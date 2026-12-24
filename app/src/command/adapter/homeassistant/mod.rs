@@ -85,11 +85,7 @@ impl HomeAssistantCommandExecutor {
 }
 
 fn record_executed(id: &str) {
-    CommandMetric::Executed {
-        device_id: id.to_string(),
-        system: CommandTargetSystem::HomeAssistant,
-    }
-    .record();
+    record_command_execution(CommandTargetSystem::HomeAssistant, id);
 }
 
 fn washing_machine_notification_payload(state: &WashingMachineState) -> serde_json::Value {

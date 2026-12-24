@@ -1,6 +1,6 @@
 use crate::client::LgTvClient;
 
-use super::metrics::{CommandMetric, CommandTargetSystem};
+use super::metrics::{CommandTargetSystem, record_command_execution};
 
 pub struct LgTvCommandExecutor {
     client: LgTvClient,
@@ -14,11 +14,7 @@ impl LgTvCommandExecutor {
     pub async fn set_energy_saving(&self, on: bool) -> anyhow::Result<()> {
         self.client.set_energy_saving(on).await?;
 
-        CommandMetric::Executed {
-            device_id: "lgtv".to_string(),
-            system: CommandTargetSystem::LGTV,
-        }
-        .record();
+        record_command_execution(CommandTargetSystem::LGTV, "lgtv");
 
         Ok(())
     }
@@ -26,11 +22,7 @@ impl LgTvCommandExecutor {
     pub async fn set_piccap_power(&self, on: bool) -> anyhow::Result<()> {
         self.client.set_piccap_power(on).await?;
 
-        CommandMetric::Executed {
-            device_id: "lgtv".to_string(),
-            system: CommandTargetSystem::LGTV,
-        }
-        .record();
+        record_command_execution(CommandTargetSystem::LGTV, "lgtv");
 
         Ok(())
     }

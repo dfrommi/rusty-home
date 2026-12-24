@@ -1,4 +1,4 @@
-use super::metrics::{CommandMetric, CommandTargetSystem};
+use super::metrics::{CommandTargetSystem, record_command_execution};
 use crate::client::Z2mClient;
 
 pub struct Z2mCommandExecutor {
@@ -11,11 +11,7 @@ impl Z2mCommandExecutor {
     }
 
     fn record_executed(&self, device_id: &str) {
-        CommandMetric::Executed {
-            device_id: device_id.to_string(),
-            system: CommandTargetSystem::Z2M,
-        }
-        .record();
+        record_command_execution(CommandTargetSystem::Z2M, device_id);
     }
 
     pub async fn set_power(&self, device_id: &str, power_on: bool) -> anyhow::Result<()> {

@@ -154,24 +154,7 @@ mod metrics {
         LGTV,
     }
 
-    pub enum CommandMetric {
-        Executed {
-            device_id: String,
-            system: CommandTargetSystem,
-        },
-    }
-
-    impl CommandMetric {
-        pub fn record(&self) {
-            match self {
-                CommandMetric::Executed { device_id, system } => {
-                    let system = system.to_string();
-                    system_metric_increment(
-                        "command_executed",
-                        &[("device_id", device_id.as_str()), ("system", system.as_str())],
-                    );
-                }
-            }
-        }
+    pub fn record_command_execution(system: CommandTargetSystem, device_id: &str) {
+        system_metric_increment("command_executed", &[("device_id", device_id), ("system", &system.to_string())]);
     }
 }

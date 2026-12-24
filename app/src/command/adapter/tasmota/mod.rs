@@ -1,4 +1,4 @@
-use super::metrics::{CommandMetric, CommandTargetSystem};
+use super::metrics::{CommandTargetSystem, record_command_execution};
 use crate::client::TasmotaClient;
 
 pub struct TasmotaCommandExecutor {
@@ -13,11 +13,7 @@ impl TasmotaCommandExecutor {
     pub async fn set_power(&self, device_id: &str, power_on: bool) -> anyhow::Result<()> {
         self.client.set_power(device_id, power_on).await?;
 
-        CommandMetric::Executed {
-            device_id: device_id.to_string(),
-            system: CommandTargetSystem::Tasmota,
-        }
-        .record();
+        record_command_execution(CommandTargetSystem::Tasmota, device_id);
 
         Ok(())
     }

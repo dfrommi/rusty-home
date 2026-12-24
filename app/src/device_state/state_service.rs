@@ -21,7 +21,7 @@ pub struct DeviceStateService {
     sqlite_repo: SQLiteDeviceStateRepository,
     sqlite_db: SQLiteDatabase,
     updates: EventEmitter<DataPoint<DeviceStateValue>>,
-    changes: EventEmitter<()>,
+    changes: tokio::sync::watch::Sender<()>,
     latest_values: LatestValues,
 }
 
@@ -29,7 +29,7 @@ impl DeviceStateService {
     pub fn new(
         sqlite_repo: SQLiteDeviceStateRepository,
         sqlite_db: SQLiteDatabase,
-        changes: EventEmitter<()>,
+        changes: tokio::sync::watch::Sender<()>,
         updates: EventEmitter<DataPoint<DeviceStateValue>>,
     ) -> Self {
         Self {
@@ -110,7 +110,7 @@ impl DeviceStateService {
             );
 
             // Only for new values, to preserve the time when the value became active.
-            self.changes.send(());
+            self.changes.send_replace(());
         }
         Ok(())
     }
@@ -311,7 +311,7 @@ mod tests {
             SQLiteDeviceStateRepository::new(&connection)?
         };
         let (updates_tx, mut events) = infrastructure::event_channel(8, "updates");
-        let (changes_tx, changes) = infrastructure::event_channel(8, "changes");
+        let (changes_tx, changes) = tokio::sync::watch::channel(());
         let service = DeviceStateService::new(repository, database.clone(), changes_tx, updates_tx);
         database.for_writing()?.execute_batch(
             "CREATE TRIGGER reject_insert BEFORE INSERT ON device_state BEGIN SELECT RAISE(ABORT, 'test'); END;",
@@ -322,7 +322,7 @@ mod tests {
             DateTime::now(),
         );
         assert!(service.handle_state_update(update).is_err());
-        assert!(changes.is_empty());
+        assert!(!changes.has_changed()?);
         assert!(
             service
                 .get_latest_for_device(&DeviceStateId::Temperature(Temperature::LivingRoom))?

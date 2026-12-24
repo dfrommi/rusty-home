@@ -67,7 +67,7 @@ impl DeviceStateModule {
         sqlite_database: SQLiteDatabase,
         thermostat_reports: EventListener<crate::acl::thermostat::ThermostatReport>,
         thermostat_device_ids: Vec<String>,
-        changes: EventEmitter<()>,
+        changes: tokio::sync::watch::Sender<()>,
         updates: EventEmitter<DataPoint<DeviceStateValue>>,
     ) -> anyhow::Result<Self> {
         let tasmota_ds = TasmotaIncomingDataSource::new(tasmota).await?;
@@ -153,7 +153,7 @@ impl DeviceStateClient {
     pub fn new(
         sqlite_database: SQLiteDatabase,
         availability_config: DeviceAvailabilityConfig,
-        changes: EventEmitter<()>,
+        changes: tokio::sync::watch::Sender<()>,
         updates: EventEmitter<DataPoint<DeviceStateValue>>,
     ) -> anyhow::Result<Self> {
         let (sqlite_availability_repo, sqlite_state_repo) = {

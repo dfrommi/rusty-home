@@ -39,7 +39,7 @@ pub async fn main() -> anyhow::Result<()> {
 
     let (energy_tx, energy_rx) = event_channel(1_024, "device_state.energy");
     let (reports_tx, reports_rx) = event_channel(4_096, "device_state.thermostat_reports");
-    let (device_changes_tx, device_changes_rx) = event_channel(16_384, "home_state.device_changes");
+    let (device_changes_tx, device_changes_rx) = tokio::sync::watch::channel(());
     let (trigger_tx, trigger_rx) = event_channel(4_096, "home_state.triggers");
     let (home_changes_tx, home_changes_rx) = event_channel(16_384, "homekit.changes");
     let (temperatures_tx, temperatures_rx) = event_channel(4_096, "thermostat.room_temperatures");

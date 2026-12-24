@@ -42,7 +42,7 @@ impl Drop for TestFile {
 }
 
 fn test_client(
-    changes: EventEmitter<()>,
+    changes: tokio::sync::watch::Sender<()>,
     updates: EventEmitter<DataPoint<DeviceStateValue>>,
 ) -> anyhow::Result<(TestFile, DeviceStateClient)> {
     let path = std::env::temp_dir().join(format!("rusty-ingestion-{}.sqlite", rand::random::<u64>()));
@@ -64,7 +64,7 @@ fn test_client(
 async fn competing_batches_do_not_cancel_a_partially_received_batch() -> anyhow::Result<()> {
     use Temperature::{Bedroom, Kitchen, LivingRoom, Outside};
     let (updates, mut events) = infrastructure::event_channel(32, "updates");
-    let (changes, _changes) = infrastructure::event_channel(32, "changes");
+    let (changes, _changes) = tokio::sync::watch::channel(());
     let (_file, client) = test_client(changes, updates)?;
     let (slow_tx, slow) = Source::new(2);
     let (fast_tx, fast) = Source::new(1);
@@ -102,7 +102,7 @@ async fn competing_batches_do_not_cancel_a_partially_received_batch() -> anyhow:
 #[tokio::test]
 async fn buffered_source_yields_to_another_ready_source_before_draining() -> anyhow::Result<()> {
     let (updates, _updates) = infrastructure::event_channel(32, "updates");
-    let (changes, _changes) = infrastructure::event_channel(32, "changes");
+    let (changes, _changes) = tokio::sync::watch::channel(());
     let (_file, client) = test_client(changes, updates)?;
     let (busy_tx, busy) = Source::new(1);
     let (other_tx, other) = Source::new(1);

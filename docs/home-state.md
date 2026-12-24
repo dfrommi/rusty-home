@@ -4,7 +4,7 @@ Home state derives higher-level values from raw device state, other home states,
 
 ## Calculation and events
 
-A device-state change notification resets a 50 ms debounce timer. A new trigger causes immediate recalculation. After calculation the next regular update is scheduled for 30 seconds later. Publication replaces the current snapshot before sending notifications. Separate [queues](infrastructure.md) carry all populated points to observability, changed values to HomeKit, and changed room temperatures to the thermostat ACL. The first point counts as a change. Tokio `watch` stores the latest snapshot and wakes automation. Publication retains the snapshot even without subscribers.
+Each observed device-state change resets a 50 ms debounce timer, but cannot delay the next regular update. A new trigger causes immediate recalculation. After calculation the next regular update is scheduled for 30 seconds later. Publication replaces the current snapshot before sending notifications. Separate [queues](infrastructure.md) carry all populated points to observability, changed values to HomeKit, and changed room temperatures to the thermostat ACL. The first point counts as a change. Tokio `watch` stores the latest snapshot and wakes automation. Publication retains the snapshot even without subscribers.
 
 Live calculation uses Rayon. Shifted-time calculations in tests stay sequential because Rayon workers do not inherit the Tokio time override.
 

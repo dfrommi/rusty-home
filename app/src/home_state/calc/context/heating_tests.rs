@@ -24,7 +24,7 @@ fn clients(db: SQLiteDatabase) -> anyhow::Result<(DeviceStateClient, TriggerClie
             default_offline_after: t!(1 hours),
             overrides: vec![],
         },
-        event_channel(1, "changes").0,
+        tokio::sync::watch::channel(()).0,
         event_channel(1, "updates").0,
     )?;
     Ok((devices, TriggerModule::new(db, event_channel(1, "triggers").0)?.client()))

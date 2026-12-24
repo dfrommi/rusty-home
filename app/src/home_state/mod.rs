@@ -41,7 +41,7 @@ pub struct HomeStateModule {
     duration: Duration,
     device_state: DeviceStateClient,
     trigger_client: TriggerClient,
-    device_state_rx: EventListener<()>,
+    device_state_rx: watch::Receiver<()>,
     trigger_rx: EventListener<TriggerEvent>,
     snapshots: watch::Sender<Option<StateSnapshot>>,
     updates: EventEmitter<DataPoint<HomeStateValue>>,
@@ -53,7 +53,7 @@ impl HomeStateModule {
     pub fn new(
         db: infrastructure::SQLiteDatabase,
         duration: Duration,
-        device_state_rx: EventListener<()>,
+        device_state_rx: watch::Receiver<()>,
         trigger_rx: EventListener<TriggerEvent>,
         trigger_client: TriggerClient,
         device_state: DeviceStateClient,
@@ -84,29 +84,11 @@ impl HomeStateModule {
     }
 
     pub async fn run(mut self) {
-        use tokio::time::{self, Duration, Instant};
-
-        let scheduled_duration = Duration::from_secs(30);
-        let debounce_duration = Duration::from_millis(50);
-        let debounce_sleeper = time::sleep(scheduled_duration);
-        tokio::pin!(debounce_sleeper);
-
-        loop {
-            // Only race cancellation-safe receives and the same pinned timer.
-            tokio::select! {
-                event = self.device_state_rx.recv() => {
-                    if event.is_none() { return; }
-                    debounce_sleeper.as_mut().reset(Instant::now() + debounce_duration);
-                    continue;
-                }
-                event = self.trigger_rx.recv() => {
-                    if event.is_none() { return; }
-                }
-                () = &mut debounce_sleeper => {}
-            }
-
+        while wait_for_update(&mut self.device_state_rx, &mut self.trigger_rx)
+            .await
+            .is_some()
+        {
             self.update_context();
-            debounce_sleeper.as_mut().reset(Instant::now() + scheduled_duration);
         }
     }
 
@@ -158,6 +140,26 @@ impl HomeStateModule {
     }
 }
 
+async fn wait_for_update(devices: &mut watch::Receiver<()>, triggers: &mut EventListener<TriggerEvent>) -> Option<()> {
+    use tokio::time::{self, Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let wake = time::sleep_until(deadline);
+    tokio::pin!(wake);
+    loop {
+        tokio::select! {
+            biased;
+            () = &mut wake => return Some(()),
+            event = triggers.recv() => return event.map(|_| ()),
+            result = devices.changed() => {
+                result.ok()?;
+                // A continuous stream must not postpone periodic reconciliation.
+                wake.as_mut().reset(deadline.min(Instant::now() + Duration::from_millis(50)));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,13 +172,44 @@ mod tests {
     use anyhow::Context;
     use infrastructure::{SQLiteDatabase, event_channel};
 
+    #[tokio::test(start_paused = true)]
+    async fn device_bursts_debounce_but_cannot_delay_reconciliation_or_triggers() {
+        use tokio::time::{Duration, Instant, sleep};
+        let (tx, mut devices) = watch::channel(());
+        let (trigger, mut triggers) = event_channel(1, "triggers");
+        let start = Instant::now();
+        tx.send_replace(());
+        let burst = async {
+            sleep(Duration::from_millis(40)).await;
+            for _ in 0..100 {
+                tx.send_replace(());
+            }
+        };
+        let (result, _) = tokio::join!(wait_for_update(&mut devices, &mut triggers), burst);
+        assert_eq!(result, Some(()));
+        assert_eq!(start.elapsed(), Duration::from_millis(90));
+
+        let start = Instant::now();
+        let late_change = async {
+            sleep(Duration::from_millis(29_990)).await;
+            tx.send_replace(());
+        };
+        let (result, _) = tokio::join!(wait_for_update(&mut devices, &mut triggers), late_change);
+        assert_eq!(result, Some(()));
+        assert_eq!(start.elapsed(), Duration::from_secs(30));
+        tx.send_replace(());
+        trigger.send(TriggerEvent::TriggerAdded);
+        assert_eq!(wait_for_update(&mut devices, &mut triggers).await, Some(()));
+        assert_eq!(start.elapsed(), Duration::from_secs(30));
+    }
+
     #[test]
     fn publication_separates_changes_from_updates_and_preserves_latest_point_time() -> anyhow::Result<()> {
         let path = std::env::temp_dir().join(format!("rusty-publication-{}.sqlite", rand::random::<u64>()));
         std::fs::File::create_new(&path)?;
         let db = SQLiteDatabase::open(&path)?;
         let (trigger_tx, trigger_rx) = event_channel(1, "triggers");
-        let (device_changes, device_rx) = event_channel(1, "device_changes");
+        let (device_changes, device_rx) = watch::channel(());
         let (device_updates, _device_updates_rx) = event_channel(1, "device_updates");
         let triggers = TriggerModule::new(db.clone(), trigger_tx)?;
         let devices = DeviceStateClient::new(

@@ -11,7 +11,7 @@ Each adapter has a persistent receive loop on the same Tokio task. `DeviceStateM
 `DeviceStateService::handle_state_update` checks the latest stored value before saving. Duplicate detection uses typed equality or a change strictly below the item's minimum storage delta. Completion times retain millisecond comparison precision even when the JSON contains finer timestamps. Stale updates are ignored. An inserted value is saved to SQLite before cache invalidation and event emission.
 
 - The observability queue receives inserted and duplicate points.
-- Only inserts notify the separate home-state recalculation queue. The notification carries no data; calculation reads persisted state.
+- Only inserts signal home-state recalculation. Tokio `watch<()>` coalesces pending signals because calculation reads persisted state. Measurement events still have their own queue.
 - Stale values and updates received during shifted time do not emit these events.
 
 Source: `app/src/device_state/mod.rs`, `app/src/device_state/state_service.rs`, `app/src/device_state/adapter/db/`.

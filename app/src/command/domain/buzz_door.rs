@@ -1,5 +1,5 @@
 use crate::{
-    command::{CommandBehavior, CommandDisplayParts, CommandState, CommandTargetBehavior},
+    command::{CommandDisplayParts, CommandState},
     home_state::StateSnapshot,
 };
 use anyhow::Result;
@@ -38,14 +38,12 @@ impl From<&BuzzDoor> for BuzzDoorTarget {
     }
 }
 
-impl CommandBehavior for BuzzDoor {
-    type Target = BuzzDoorTarget;
-
-    fn target(&self) -> Self::Target {
+impl BuzzDoor {
+    pub(super) fn target(&self) -> BuzzDoorTarget {
         self.into()
     }
 
-    fn display_parts(&self) -> CommandDisplayParts {
+    pub(super) fn display_parts(&self) -> CommandDisplayParts {
         CommandDisplayParts {
             command_type: "BuzzDoor",
             target: self.device.to_string(),
@@ -53,15 +51,13 @@ impl CommandBehavior for BuzzDoor {
         }
     }
 
-    fn command_state(&self, _snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub(super) fn command_state(&self, _snapshot: &StateSnapshot) -> Result<CommandState> {
         Ok(CommandState::UnobservableRepeatable)
     }
 }
 
-impl CommandTargetBehavior for BuzzDoorTarget {
-    type Command = BuzzDoor;
-
-    fn to_default_command(&self) -> Option<Self::Command> {
+impl BuzzDoorTarget {
+    pub(super) fn to_default_command(&self) -> Option<BuzzDoor> {
         None
     }
 }

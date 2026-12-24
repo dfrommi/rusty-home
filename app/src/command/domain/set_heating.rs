@@ -1,5 +1,5 @@
 use crate::{
-    command::{CommandBehavior, CommandDisplayParts, CommandState, CommandTargetBehavior},
+    command::{CommandDisplayParts, CommandState},
     core::{
         domain::Radiator,
         range::Range,
@@ -66,14 +66,12 @@ impl From<&SetHeating> for SetHeatingTarget {
     }
 }
 
-impl CommandBehavior for SetHeating {
-    type Target = SetHeatingTarget;
-
-    fn target(&self) -> Self::Target {
+impl SetHeating {
+    pub(super) fn target(&self) -> SetHeatingTarget {
         self.into()
     }
 
-    fn display_parts(&self) -> CommandDisplayParts {
+    pub(super) fn display_parts(&self) -> CommandDisplayParts {
         CommandDisplayParts {
             command_type: "SetHeating",
             target: self.device.to_string(),
@@ -81,16 +79,14 @@ impl CommandBehavior for SetHeating {
         }
     }
 
-    fn command_state(&self, _snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub(super) fn command_state(&self, _snapshot: &StateSnapshot) -> Result<CommandState> {
         // Idle does not confirm Off. Only the dispatcher can check the latest TRV configuration.
         anyhow::bail!("SetHeating reflection requires the thermostat ACL")
     }
 }
 
-impl CommandTargetBehavior for SetHeatingTarget {
-    type Command = SetHeating;
-
-    fn to_default_command(&self) -> Option<Self::Command> {
+impl SetHeatingTarget {
+    pub(super) fn to_default_command(&self) -> Option<SetHeating> {
         Some(self.to_command(HeatingTargetState::Off))
     }
 }

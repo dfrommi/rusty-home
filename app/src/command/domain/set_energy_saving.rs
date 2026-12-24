@@ -1,5 +1,5 @@
 use crate::{
-    command::{CommandBehavior, CommandDisplayParts, CommandState, CommandTargetBehavior},
+    command::{CommandDisplayParts, CommandState},
     home_state::{EnergySaving, StateSnapshot},
 };
 use anyhow::Result;
@@ -48,14 +48,12 @@ impl From<&SetEnergySaving> for SetEnergySavingTarget {
     }
 }
 
-impl CommandBehavior for SetEnergySaving {
-    type Target = SetEnergySavingTarget;
-
-    fn target(&self) -> Self::Target {
+impl SetEnergySaving {
+    pub(super) fn target(&self) -> SetEnergySavingTarget {
         self.into()
     }
 
-    fn display_parts(&self) -> CommandDisplayParts {
+    pub(super) fn display_parts(&self) -> CommandDisplayParts {
         CommandDisplayParts {
             command_type: "SetEnergySaving",
             target: self.device.to_string(),
@@ -63,7 +61,7 @@ impl CommandBehavior for SetEnergySaving {
         }
     }
 
-    fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub(super) fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
         let state_device = match self.device {
             EnergySavingDevice::LivingRoomTv => EnergySaving::LivingRoomTv,
         };
@@ -75,10 +73,8 @@ impl CommandBehavior for SetEnergySaving {
     }
 }
 
-impl CommandTargetBehavior for SetEnergySavingTarget {
-    type Command = SetEnergySaving;
-
-    fn to_default_command(&self) -> Option<Self::Command> {
+impl SetEnergySavingTarget {
+    pub(super) fn to_default_command(&self) -> Option<SetEnergySaving> {
         Some(self.to_command(true))
     }
 }

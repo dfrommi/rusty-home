@@ -1,6 +1,6 @@
 use crate::t;
 use crate::{
-    command::{CommandBehavior, CommandDisplayParts, CommandState, CommandTargetBehavior},
+    command::{CommandDisplayParts, CommandState},
     core::{time::DateTime, unit::Percent},
     home_state::StateSnapshot,
 };
@@ -90,14 +90,12 @@ impl From<&PushNotify> for PushNotifyTarget {
     }
 }
 
-impl CommandBehavior for PushNotify {
-    type Target = PushNotifyTarget;
-
-    fn target(&self) -> Self::Target {
+impl PushNotify {
+    pub(super) fn target(&self) -> PushNotifyTarget {
         PushNotifyTarget::from(self)
     }
 
-    fn display_parts(&self) -> CommandDisplayParts {
+    pub(super) fn display_parts(&self) -> CommandDisplayParts {
         let target: PushNotifyTarget = self.into();
         let operation = match self {
             PushNotify::Dismiss(_) => PushNotifyOperation::Dismiss,
@@ -111,15 +109,13 @@ impl CommandBehavior for PushNotify {
         }
     }
 
-    fn command_state(&self, _snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub(super) fn command_state(&self, _snapshot: &StateSnapshot) -> Result<CommandState> {
         Ok(CommandState::UnobservableDeduplicated)
     }
 }
 
-impl CommandTargetBehavior for PushNotifyTarget {
-    type Command = PushNotify;
-
-    fn to_default_command(&self) -> Option<Self::Command> {
+impl PushNotifyTarget {
+    pub(super) fn to_default_command(&self) -> Option<PushNotify> {
         PushNotify::Dismiss(*self).into()
     }
 }

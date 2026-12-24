@@ -1,5 +1,5 @@
 use crate::{
-    command::{CommandBehavior, CommandDisplayParts, CommandState, CommandTargetBehavior},
+    command::{CommandDisplayParts, CommandState},
     home_state::{PowerAvailable, StateSnapshot},
 };
 use anyhow::Result;
@@ -53,14 +53,12 @@ impl From<&SetLightNotification> for SetLightNotificationTarget {
     }
 }
 
-impl CommandBehavior for SetLightNotification {
-    type Target = SetLightNotificationTarget;
-
-    fn target(&self) -> Self::Target {
+impl SetLightNotification {
+    pub(super) fn target(&self) -> SetLightNotificationTarget {
         self.into()
     }
 
-    fn display_parts(&self) -> CommandDisplayParts {
+    pub(super) fn display_parts(&self) -> CommandDisplayParts {
         CommandDisplayParts {
             command_type: "SetLightNotification",
             target: self.device.to_string(),
@@ -68,7 +66,7 @@ impl CommandBehavior for SetLightNotification {
         }
     }
 
-    fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub(super) fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
         let state_item = match self.device {
             NotificationLight::LivingRoom => PowerAvailable::LivingRoomNotificationLight,
         };
@@ -81,10 +79,8 @@ impl CommandBehavior for SetLightNotification {
     }
 }
 
-impl CommandTargetBehavior for SetLightNotificationTarget {
-    type Command = SetLightNotification;
-
-    fn to_default_command(&self) -> Option<Self::Command> {
+impl SetLightNotificationTarget {
+    pub(super) fn to_default_command(&self) -> Option<SetLightNotification> {
         Some(self.to_command(LightSignal::WindowOpened, false))
     }
 }

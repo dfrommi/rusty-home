@@ -4,7 +4,7 @@ Commands describe requested effects; automation chooses which request wins for a
 
 ## Command behavior and routing
 
-Command-specific structs and target types live in `app/src/command/domain/`. They implement `CommandBehavior` and `CommandTargetBehavior`; the aggregate enums delegate to them in `domain/mod.rs`. Command behavior defines the logical target, display parts, and state classification. Targets can provide a default command or return `None` for actions without one.
+Command-specific structs and target types live in `app/src/command/domain/`. The `Command` and `CommandTarget` enums in `domain/mod.rs` use exhaustive matches to call methods on the concrete types. Command behavior defines the logical target, display parts, and state classification. Targets can provide a default command or return `None` for actions without one.
 
 `CommandClient` owns execution checks. `CommandDispatcher` in `app/src/command/adapter/mod.rs` exhaustively matches commands and selects exactly one backend capability and physical target ID. There is no backend probing or fallback interface. Keep routing exhaustive so missing routes are compiler errors.
 
@@ -12,7 +12,7 @@ Confirm protocols and physical IDs; adapter state mappings are not evidence of a
 
 ## State classification and execution guards
 
-`CommandDispatcher::command_state` checks `SetHeating` against the latest thermostat ACL report. An idle TRV is not necessarily switched off. The snapshot-only method returns an error for heating. For other commands, `CommandBehavior::command_state` classifies the requested effect against the snapshot:
+`CommandDispatcher::command_state` checks `SetHeating` against the latest thermostat ACL report. An idle TRV is not necessarily switched off. The snapshot-only method returns an error for heating. For other commands, `Command::command_state` classifies the requested effect against the snapshot:
 
 | State | Execution behavior |
 | --- | --- |

@@ -1,5 +1,5 @@
 use crate::{
-    command::{CommandBehavior, CommandDisplayParts, CommandState, CommandTargetBehavior},
+    command::{CommandDisplayParts, CommandState},
     home_state::{PowerAvailable, StateSnapshot},
 };
 use anyhow::Result;
@@ -50,14 +50,12 @@ impl From<&SetPower> for SetPowerTarget {
     }
 }
 
-impl CommandBehavior for SetPower {
-    type Target = SetPowerTarget;
-
-    fn target(&self) -> Self::Target {
+impl SetPower {
+    pub(super) fn target(&self) -> SetPowerTarget {
         self.into()
     }
 
-    fn display_parts(&self) -> CommandDisplayParts {
+    pub(super) fn display_parts(&self) -> CommandDisplayParts {
         CommandDisplayParts {
             command_type: "SetPower",
             target: self.device.to_string(),
@@ -65,7 +63,7 @@ impl CommandBehavior for SetPower {
         }
     }
 
-    fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub(super) fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
         let powered_item = match self.device {
             PowerToggle::BedroomAirPurifier => PowerAvailable::BedroomAirPurifier,
             PowerToggle::Dehumidifier => PowerAvailable::Dehumidifier,
@@ -82,10 +80,8 @@ impl CommandBehavior for SetPower {
     }
 }
 
-impl CommandTargetBehavior for SetPowerTarget {
-    type Command = SetPower;
-
-    fn to_default_command(&self) -> Option<Self::Command> {
+impl SetPowerTarget {
+    pub(super) fn to_default_command(&self) -> Option<SetPower> {
         Some(self.to_command(false))
     }
 }

@@ -25,20 +25,6 @@ pub enum CommandState {
     UnobservableRepeatable,
 }
 
-pub trait CommandBehavior: Clone + PartialEq + Sized {
-    type Target: CommandTargetBehavior<Command = Self>;
-
-    fn target(&self) -> Self::Target;
-    fn display_parts(&self) -> CommandDisplayParts;
-    fn command_state(&self, snapshot: &crate::home_state::StateSnapshot) -> anyhow::Result<CommandState>;
-}
-
-pub trait CommandTargetBehavior: Clone + Eq + std::hash::Hash + Sized {
-    type Command: CommandBehavior<Target = Self>;
-
-    fn to_default_command(&self) -> Option<Self::Command>;
-}
-
 #[derive(Debug, Clone, PartialEq, From, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Command {
@@ -62,10 +48,8 @@ pub enum CommandTarget {
     BuzzDoor(BuzzDoorTarget),
 }
 
-impl CommandBehavior for Command {
-    type Target = CommandTarget;
-
-    fn target(&self) -> Self::Target {
+impl Command {
+    pub fn target(&self) -> CommandTarget {
         match self {
             Command::SetPower(command) => CommandTarget::SetPower(command.target()),
             Command::SetHeating(command) => CommandTarget::SetHeating(command.target()),
@@ -77,7 +61,7 @@ impl CommandBehavior for Command {
         }
     }
 
-    fn display_parts(&self) -> CommandDisplayParts {
+    pub fn display_parts(&self) -> CommandDisplayParts {
         match self {
             Command::SetPower(command) => command.display_parts(),
             Command::SetHeating(command) => command.display_parts(),
@@ -89,7 +73,7 @@ impl CommandBehavior for Command {
         }
     }
 
-    fn command_state(&self, snapshot: &crate::home_state::StateSnapshot) -> anyhow::Result<CommandState> {
+    pub fn command_state(&self, snapshot: &crate::home_state::StateSnapshot) -> anyhow::Result<CommandState> {
         match self {
             Command::SetPower(command) => command.command_state(snapshot),
             Command::SetHeating(command) => command.command_state(snapshot),
@@ -102,10 +86,8 @@ impl CommandBehavior for Command {
     }
 }
 
-impl CommandTargetBehavior for CommandTarget {
-    type Command = Command;
-
-    fn to_default_command(&self) -> Option<Self::Command> {
+impl CommandTarget {
+    pub fn to_default_command(&self) -> Option<Command> {
         match self {
             CommandTarget::SetPower(target) => target.to_default_command().map(Into::into),
             CommandTarget::SetHeating(target) => target.to_default_command().map(Into::into),
@@ -127,22 +109,6 @@ impl From<Command> for CommandTarget {
 impl From<&Command> for CommandTarget {
     fn from(command: &Command) -> Self {
         command.target()
-    }
-}
-
-impl Command {
-    pub fn display_parts(&self) -> CommandDisplayParts {
-        CommandBehavior::display_parts(self)
-    }
-
-    pub fn command_state(&self, snapshot: &crate::home_state::StateSnapshot) -> anyhow::Result<CommandState> {
-        CommandBehavior::command_state(self, snapshot)
-    }
-}
-
-impl CommandTarget {
-    pub fn to_default_command(&self) -> Option<Command> {
-        CommandTargetBehavior::to_default_command(self)
     }
 }
 

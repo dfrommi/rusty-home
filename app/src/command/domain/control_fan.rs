@@ -1,5 +1,5 @@
 use crate::{
-    command::{CommandBehavior, CommandDisplayParts, CommandState, CommandTargetBehavior},
+    command::{CommandDisplayParts, CommandState},
     core::unit::FanSpeed,
     home_state::{FanActivity, StateSnapshot},
 };
@@ -50,14 +50,12 @@ impl From<&ControlFan> for ControlFanTarget {
     }
 }
 
-impl CommandBehavior for ControlFan {
-    type Target = ControlFanTarget;
-
-    fn target(&self) -> Self::Target {
+impl ControlFan {
+    pub(super) fn target(&self) -> ControlFanTarget {
         self.into()
     }
 
-    fn display_parts(&self) -> CommandDisplayParts {
+    pub(super) fn display_parts(&self) -> CommandDisplayParts {
         CommandDisplayParts {
             command_type: "ControlFan",
             target: self.device.to_string(),
@@ -65,7 +63,7 @@ impl CommandBehavior for ControlFan {
         }
     }
 
-    fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub(super) fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
         let state_device = match self.device {
             Fan::BedroomDehumidifier => FanActivity::BedroomDehumidifier,
             Fan::LivingRoomAirPurifier => FanActivity::LivingRoomAirPurifier,
@@ -80,10 +78,8 @@ impl CommandBehavior for ControlFan {
     }
 }
 
-impl CommandTargetBehavior for ControlFanTarget {
-    type Command = ControlFan;
-
-    fn to_default_command(&self) -> Option<Self::Command> {
+impl ControlFanTarget {
+    pub(super) fn to_default_command(&self) -> Option<ControlFan> {
         Some(self.to_command(FanSpeed::Off))
     }
 }

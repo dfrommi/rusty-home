@@ -9,9 +9,9 @@ use crate::{
 };
 use anyhow::Result;
 use r#macro::Id;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum HeatingTargetState {
     Off,
@@ -33,7 +33,7 @@ impl std::fmt::Display for HeatingTargetState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetHeating {
     pub device: Radiator,
     pub target_state: HeatingTargetState,

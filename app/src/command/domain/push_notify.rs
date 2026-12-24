@@ -6,22 +6,22 @@ use crate::{
 };
 use anyhow::Result;
 use r#macro::{EnumVariants, Id};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum PushNotify {
     Dismiss(PushNotifyTarget),
     Show(PushRecipient, PushNotification),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, derive_more::Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, derive_more::Display)]
 #[serde(rename_all = "snake_case")]
 pub enum PushNotification {
     WindowOpened,
     WashingMachine(WashingMachineState),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, derive_more::Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, derive_more::Display)]
 #[serde(rename_all = "snake_case")]
 pub enum WashingMachineState {
     Done,
@@ -46,7 +46,7 @@ impl WashingMachineState {
         }
     }
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Id, Serialize, derive_more::Display)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Id, Serialize, Deserialize, derive_more::Display)]
 #[serde(rename_all = "snake_case")]
 pub enum PushNotifyTarget {
     #[display("WindowOpened @ {}", _0)]
@@ -64,7 +64,7 @@ impl PushNotifyTarget {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, derive_more::Display, Id, EnumVariants)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, derive_more::Display, Id, EnumVariants)]
 #[serde(rename_all = "snake_case")]
 pub enum PushRecipient {
     Dennis,

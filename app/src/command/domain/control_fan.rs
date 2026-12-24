@@ -6,16 +6,16 @@ use crate::{
 use anyhow::Result;
 use derive_more::derive::Display;
 use r#macro::{EnumVariants, Id};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Display, Id, EnumVariants)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Display, Id, EnumVariants)]
 #[serde(rename_all = "snake_case")]
 pub enum Fan {
     BedroomDehumidifier,
     LivingRoomAirPurifier,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ControlFan {
     pub device: Fan,
     pub speed: FanSpeed,

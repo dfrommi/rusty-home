@@ -4,21 +4,21 @@ use crate::{
 };
 use anyhow::Result;
 use r#macro::{EnumVariants, Id};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, derive_more::Display, Id, EnumVariants)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, derive_more::Display, Id, EnumVariants)]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationLight {
     LivingRoom,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, derive_more::Display, EnumVariants)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, derive_more::Display, EnumVariants)]
 #[serde(rename_all = "snake_case")]
 pub enum LightSignal {
     WindowOpened,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetLightNotification {
     pub device: NotificationLight,
     pub signal: LightSignal,

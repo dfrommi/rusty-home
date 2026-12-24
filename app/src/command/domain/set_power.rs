@@ -4,9 +4,9 @@ use crate::{
 };
 use anyhow::Result;
 use r#macro::{EnumVariants, Id};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, derive_more::Display, Id, EnumVariants)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, derive_more::Display, Id, EnumVariants)]
 #[serde(rename_all = "snake_case")]
 pub enum PowerToggle {
     BedroomAirPurifier,
@@ -15,7 +15,7 @@ pub enum PowerToggle {
     LivingRoomTvAmbilight,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SetPower {
     pub device: PowerToggle,
     pub power_on: bool,

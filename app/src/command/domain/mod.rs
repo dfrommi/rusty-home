@@ -15,7 +15,7 @@ pub use set_light_notification::{LightSignal, NotificationLight, SetLightNotific
 pub use set_power::{PowerToggle, SetPower, SetPowerTarget};
 
 use derive_more::derive::From;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandState {
@@ -25,7 +25,7 @@ pub enum CommandState {
     UnobservableRepeatable,
 }
 
-#[derive(Debug, Clone, PartialEq, From, Serialize)]
+#[derive(Debug, Clone, PartialEq, From, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Command {
     SetPower(SetPower),
@@ -139,6 +139,57 @@ mod test {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn commands_round_trip_through_json() {
+        use crate::core::{
+            domain::Radiator,
+            range::Range,
+            time::DateTime,
+            unit::{DegreeCelsius, FanSpeed, Percent},
+        };
+        let commands = [
+            Command::SetPower(SetPower {
+                device: PowerToggle::InfraredHeater,
+                power_on: true,
+            }),
+            Command::SetHeating(SetHeating {
+                device: Radiator::Kitchen,
+                target_state: HeatingTargetState::Heat {
+                    target_temperature: Range::new(DegreeCelsius(20.0), DegreeCelsius(21.5)),
+                    demand: Percent(42.5),
+                },
+            }),
+            Command::PushNotify(PushNotify::Show(
+                PushRecipient::Dennis,
+                PushNotification::WashingMachine(WashingMachineState::InProgress {
+                    progress: Percent(70.0),
+                    estimated_end: DateTime::from_static_iso("2025-01-01T12:00:00Z"),
+                }),
+            )),
+            Command::PushNotify(PushNotify::Dismiss(PushNotifyTarget::WindowOpened(PushRecipient::Sabine))),
+            Command::SetLightNotification(SetLightNotification {
+                device: NotificationLight::LivingRoom,
+                signal: LightSignal::WindowOpened,
+                on: true,
+            }),
+            Command::SetEnergySaving(SetEnergySaving {
+                device: EnergySavingDevice::LivingRoomTv,
+                on: false,
+            }),
+            Command::ControlFan(ControlFan {
+                device: Fan::BedroomDehumidifier,
+                speed: FanSpeed::Medium,
+            }),
+            Command::BuzzDoor(BuzzDoor {
+                device: Lock::BuildingEntrance,
+            }),
+        ];
+        for command in commands {
+            let json = serde_json::to_string(&command).unwrap();
+            assert_eq!(serde_json::from_str::<Command>(&json).unwrap(), command);
+        }
+    }
 
     #[test]
     fn light_notification_serializes_its_signal_and_state() {

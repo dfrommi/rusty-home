@@ -7,4 +7,5 @@ pub enum Presence {
     KitchenArea,
     LivingRoomArea,
     LivingRoomCouch,
+    RoomOfRequirementsDesk,
 }

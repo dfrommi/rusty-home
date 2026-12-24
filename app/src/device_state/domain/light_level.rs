@@ -7,6 +7,7 @@ pub enum LightLevel {
     LivingRoom,
     Kitchen,
     Bedroom,
+    RoomOfRequirements,
 }
 
 impl LightLevel {

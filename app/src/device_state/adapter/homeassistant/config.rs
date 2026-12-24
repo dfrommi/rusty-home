@@ -96,6 +96,10 @@ pub fn default_ha_state_config() -> Vec<(&'static str, HaChannel)> {
             "binary_sensor.presence_sensor_fp2_d775_presence_sensor_1",
             HaChannel::PresenceFromFP2(Presence::KitchenArea),
         ),
+        (
+            "binary_sensor.presence_sensor_fp2_2ed8_presence_sensor_3",
+            HaChannel::PresenceFromFP2(Presence::RoomOfRequirementsDesk),
+        ),
         //
         // FAN SPEED
         //
@@ -125,6 +129,10 @@ pub fn default_ha_state_config() -> Vec<(&'static str, HaChannel)> {
         (
             "sensor.presence_sensor_fp2_2b4e_light_sensor_light_level",
             HaChannel::LightLevel(LightLevel::Bedroom),
+        ),
+        (
+            "sensor.presence_sensor_fp2_2ed8_light_sensor_light_level",
+            HaChannel::LightLevel(LightLevel::RoomOfRequirements),
         ),
     ]
 }

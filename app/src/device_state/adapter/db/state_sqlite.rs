@@ -66,7 +66,7 @@ impl SQLiteDeviceStateRepository {
         )?;
         anyhow::ensure!(
             value_type == "TEXT",
-            "Run scripts/migrate_device_state.py before starting rusty-home"
+            "Run scripts/migrations/migrate_device_state.py before starting rusty-home"
         );
         let tag_ids = load_tag_ids(connection)?;
 

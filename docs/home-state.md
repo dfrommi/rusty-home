@@ -26,20 +26,15 @@ After notifying subscribers, the calculation loop compares every populated point
 
 `home_state.value` is JSON text. The tag identifies the item, so only its payload is serialized. No value type or unit is stored. Home-state payloads use the [core Serde formats](core.md#serialization). Completion times are ISO timestamps in home-state JSON; device-state measurements retain their existing Unix milliseconds. Manual heating overrides include `mode`, `temperature` and `trigger_id`. Keep serialized field names stable or migrate the existing values. When renaming items, migrate tags in place to preserve their IDs.
 
-### Offline VictoriaMetrics backfill
+### Historical VictoriaMetrics backfill (complete)
 
-`scripts/backfill_home_state.py` (Python 3.11+, standard library) reads raw sample exports into a **new staging database**. It refuses to open an existing output file. Example for one UTC day, end exclusive:
+`scripts/migrations/backfill_home_state.py` imported raw samples into a separate staging database. This was a one-time import, not a recovery step. `scripts/migrations/migrate_home_state_aliases.py` is a separate tool for merging 22 historical aliases in an existing database. Stop the application and back up the database before applying changes.
 
-```sh
-python3 scripts/backfill_home_state.py --url http://prom.home.lan \
-  --start 2026-12-05 --end 2026-12-06 /tmp/home-history.sqlite
-```
-
-The importer sorts and deduplicates samples in daily batches. It uses sampling times, not original change times, and keeps retired items. It counts conflicting values at the same millisecond and incomplete setpoint ranges. Unknown valve adjustment codes are skipped and written to stderr as JSON lines `[timestamp_ms, channel, item, code]`. For example, on 10 January 2026 two bathroom series reported `-5`, which is not the documented `MustOff` code (`-4` in `712dcd9f`). Each batch commits separately. If the run fails, the output is partial. Start again with a new path.
+The importer sorts and deduplicates samples in daily batches. It uses sampling times, not original change times, and keeps retired items. It counts conflicting values at the same millisecond and incomplete setpoint ranges. Unknown valve adjustment codes are skipped and written to stderr as JSON lines `[timestamp_ms, channel, item, code]`. For example, on 10 January 2026 two bathroom series reported `-5`, which is not the documented `MustOff` code (`-4` in `712dcd9f`).
 
 **Known gap:** On 8 December 2025, 13 series have conflicting or implausible readings from 15:21:17.304 through 20:51:21.668 UTC. For example, cumulative fridge energy drops from about 702 kWh to 25.64 kWh and returns to 702 kWh. The importer excludes this interval for `BAD_SERIES` before deduplication. No gap marker is stored: do not carry the preceding value through this interval during analysis.
 
-Do not use the staging file for application startup. VictoriaMetrics rounds floats, lacks trigger IDs and contains historical variants that the current application cannot deserialize. For manual mode, prefer the direct temperature metric, otherwise use the matching target upper bound from the same publication or within the next minute of manual mode. For older scalar setpoints, use the device-to-calculated-target cutoffs in `96d7f84a`: 22 November 2025 at 15:08 UTC for Room of Requirements, 21 December 2025 at 18:00 UTC elsewhere. Earlier values are thermostat feedback, not user requests. Before `9fe8b432`, a manual target of zero represented an off request. Unresolved temperatures remain absent. Review these inferred values before merging with native history.
+Do not use the staging file for application startup. VictoriaMetrics rounds floats, lacks trigger IDs and contains historical variants that the current application cannot deserialize. For manual mode, prefer the direct temperature metric, otherwise use the matching target upper bound from the same publication or within the next minute of manual mode. For older scalar setpoints, use the device-to-calculated-target cutoffs in `96d7f84a`: 22 November 2025 at 15:08 UTC for Room of Requirements, 21 December 2025 at 18:00 UTC elsewhere. Earlier values are thermostat feedback, not user requests. Before `9fe8b432`, a manual target of zero represented an off request. Unresolved temperatures remain absent.
 
 ## Providers and dependencies
 

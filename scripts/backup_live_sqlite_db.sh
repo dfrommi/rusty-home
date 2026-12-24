@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # Copy a consistent SQLite backup from the live home host.
-# Usage: scripts/backup_live_db.sh TARGET_FILE
+# Usage: scripts/backup_live_sqlite_db.sh TARGET_FILE
 
 if [[ $# -ne 1 ]]; then
     printf 'Usage: %s TARGET_FILE\n' "$0" >&2

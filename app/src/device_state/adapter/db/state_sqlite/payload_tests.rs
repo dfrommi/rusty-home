@@ -41,7 +41,7 @@ fn device_payloads_round_trip() -> anyhow::Result<()> {
         let json = encode(id, &value)?;
         assert_eq!(decode(id, &json)?, value);
         match value {
-            V::FanActivity(..) => assert_eq!(json, r#""Medium""#),
+            V::FanActivity(..) => assert_eq!(json, r#""medium""#),
             V::Presence(..) => assert_eq!(json, "false"),
             V::LightLevel(..) => assert_eq!(json, "123"),
             V::Temperature(..) => assert_eq!(json, "-2.1"),

@@ -13,7 +13,7 @@ QUALIFY row_number() OVER (PARTITION BY name, timestamp ORDER BY id DESC) = 1;
 -- Keep speed changes inside one run. Require a recorded off before and after.
 CREATE TEMP TABLE fan AS
 WITH edges AS (
-    SELECT ts, value_string <> 'Off' AS running
+    SELECT ts, lower(value_string) <> 'off' AS running
     FROM readings WHERE name = 'bedroom_dehumidifier'
     QUALIFY running IS DISTINCT FROM lag(running) OVER (ORDER BY ts)
 )

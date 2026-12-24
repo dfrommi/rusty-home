@@ -21,6 +21,8 @@ mod observability;
 mod runtime;
 mod series_catalog;
 mod settings;
+#[cfg(test)]
+mod test_support;
 mod trigger;
 
 struct Infrastructure {
@@ -92,7 +94,16 @@ pub async fn main() -> anyhow::Result<()> {
 
     series_catalog::sync(&mut *infrastructure.sqlite_database.for_writing()?)?;
 
-    let command_module = CommandModule::new(tasmota, z2m.clone(), lgtv, ha.clone(), &settings.nuki, thermostat_client);
+    let command_module = CommandModule::new(
+        infrastructure.sqlite_database.clone(),
+        tasmota,
+        z2m.clone(),
+        lgtv,
+        ha.clone(),
+        &settings.nuki,
+        thermostat_client,
+    )
+    .await?;
 
     let automation_module =
         AutomationModule::new(home_state_module.client(), command_module.client(), trigger_module.client());

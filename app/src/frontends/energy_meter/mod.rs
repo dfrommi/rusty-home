@@ -69,7 +69,7 @@ pub enum Radiator {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use crate::frontends::tests::test_database;
+    use crate::test_support::test_database;
     use infrastructure::event_channel;
     use rusqlite::params;
     use std::collections::HashMap;

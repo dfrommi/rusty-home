@@ -59,7 +59,9 @@ impl CommandClient {
         );
         async {
             let target = CommandTarget::from(&command);
-            let outcome = self.try_execute(&command, &target, snapshot).await;
+            let outcome = self
+                .try_execute(&command, &target, snapshot, &source, user_trigger_id.as_ref())
+                .await;
             let trace = TraceContext::current();
             trace.record_json("command", &serde_json::json!(command));
             record_outcome(&trace, &target, &outcome);
@@ -75,6 +77,8 @@ impl CommandClient {
         command: &Command,
         target: &CommandTarget,
         snapshot: &StateSnapshot,
+        source: &ExternalId,
+        trigger: Option<&UserTriggerId>,
     ) -> anyhow::Result<CommandExecutionResult> {
         let latest_execution = self.execution_repository.latest_for(target).await;
         let command_state = self.dispatcher.command_state(command, snapshot).await?;
@@ -82,8 +86,13 @@ impl CommandClient {
             return Ok(result);
         }
         let result = self.dispatcher.dispatch(command).await?;
-        if result == CommandExecutionResult::Executed {
-            self.execution_repository.record_execution(command.clone()).await;
+        if result == CommandExecutionResult::Executed
+            && let Err(error) = self
+                .execution_repository
+                .record_execution(command, source, trigger)
+                .await
+        {
+            tracing::error!(%target, %error, "Command dispatched but execution could not be saved");
         }
         Ok(result)
     }
@@ -179,7 +188,11 @@ mod tests {
 
     fn phone_notification(show: bool) -> Command {
         if show {
-            PushNotify::Show(PushRecipient::Dennis, PushNotification::WindowOpened).into()
+            PushNotify::Show {
+                recipient: PushRecipient::Dennis,
+                notification: PushNotification::WindowOpened,
+            }
+            .into()
         } else {
             PushNotify::Dismiss(PushNotifyTarget::WindowOpened(PushRecipient::Dennis)).into()
         }

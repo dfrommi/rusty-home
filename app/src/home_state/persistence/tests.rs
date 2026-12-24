@@ -162,7 +162,7 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
             }
             HomeStateValue::HeatingSetPoint(..) => assert_eq!(json, serde_json::json!({"min":19.1,"max":19.5})),
             HomeStateValue::Presence(..) => assert_eq!(json, false),
-            HomeStateValue::FanActivity(..) => assert_eq!(json, "Medium"),
+            HomeStateValue::FanActivity(..) => assert_eq!(json, "medium"),
             _ => (),
         }
     }

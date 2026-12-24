@@ -24,7 +24,11 @@ impl Rule for InformDeviceState {
         };
 
         Ok(RuleResult::Execute(
-            PushNotify::Show(*recipient, PushNotification::WashingMachine(state)).into(),
+            PushNotify::Show {
+                recipient: *recipient,
+                notification: PushNotification::WashingMachine(state),
+            }
+            .into(),
         ))
     }
 }

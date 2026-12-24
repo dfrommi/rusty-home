@@ -9,20 +9,25 @@ use r#macro::{EnumVariants, Id};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case")]
 pub enum PushNotify {
     Dismiss(PushNotifyTarget),
-    Show(PushRecipient, PushNotification),
+    Show {
+        recipient: PushRecipient,
+        #[serde(flatten)]
+        notification: PushNotification,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, derive_more::Display)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "notification", rename_all = "snake_case")]
 pub enum PushNotification {
     WindowOpened,
     WashingMachine(WashingMachineState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, derive_more::Display)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "state", rename_all = "snake_case")]
 pub enum WashingMachineState {
     Done,
     #[display("InProgess({})", estimated_end)]
@@ -47,7 +52,7 @@ impl WashingMachineState {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Id, Serialize, Deserialize, derive_more::Display)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "notification", content = "recipient", rename_all = "snake_case")]
 pub enum PushNotifyTarget {
     #[display("WindowOpened @ {}", _0)]
     WindowOpened(PushRecipient),
@@ -82,10 +87,14 @@ impl PushNotify {
     pub(super) fn target(&self) -> PushNotifyTarget {
         match self {
             PushNotify::Dismiss(target) => *target,
-            PushNotify::Show(recipient, PushNotification::WindowOpened) => PushNotifyTarget::WindowOpened(*recipient),
-            PushNotify::Show(recipient, PushNotification::WashingMachine { .. }) => {
-                PushNotifyTarget::WashingMachine(*recipient)
-            }
+            PushNotify::Show {
+                recipient,
+                notification: PushNotification::WindowOpened,
+            } => PushNotifyTarget::WindowOpened(*recipient),
+            PushNotify::Show {
+                recipient,
+                notification: PushNotification::WashingMachine(_),
+            } => PushNotifyTarget::WashingMachine(*recipient),
         }
     }
 
@@ -93,7 +102,7 @@ impl PushNotify {
         let target = self.target();
         let operation = match self {
             PushNotify::Dismiss(_) => PushNotifyOperation::Dismiss,
-            PushNotify::Show(_, _) => PushNotifyOperation::Show,
+            PushNotify::Show { .. } => PushNotifyOperation::Show,
         };
 
         CommandDisplayParts {
@@ -120,7 +129,10 @@ mod tests {
 
     #[test]
     fn show_command_targets_the_notification_for_its_recipient() {
-        let command = PushNotify::Show(PushRecipient::Dennis, PushNotification::WindowOpened);
+        let command = PushNotify::Show {
+            recipient: PushRecipient::Dennis,
+            notification: PushNotification::WindowOpened,
+        };
 
         assert_eq!(command.target(), PushNotifyTarget::WindowOpened(PushRecipient::Dennis));
         assert_eq!(command.display_parts().state, "Show");
@@ -155,7 +167,10 @@ mod tests {
 
     #[test]
     fn push_notification_is_unobservable_and_deduplicated() {
-        let command = PushNotify::Show(PushRecipient::Dennis, PushNotification::WindowOpened);
+        let command = PushNotify::Show {
+            recipient: PushRecipient::Dennis,
+            notification: PushNotification::WindowOpened,
+        };
 
         assert_eq!(command.display_parts().command_type, "PushNotify");
         assert_eq!(command.display_parts().target, "WindowOpened @ Dennis");

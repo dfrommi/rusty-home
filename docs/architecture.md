@@ -21,7 +21,9 @@ After both state repositories register their tags, `app/src/series_catalog.rs` s
 
 ### Parquet export
 
-Run `scripts/export_sqlite_to_parquet.sh ./rusty-home.sqlite [OUTPUT_DIRECTORY]` on a snapshot with the DuckDB CLI and SQLite extension. The default destination is `~/sqlite_backup`. The script replaces the `device_state/` and `home_state/` directories and writes `series_catalog.parquet`, `energy_reading.parquet`, `feedback.parquet`, `user_trigger.parquet` and `item_availability.parquet`. Availability is a snapshot, not history.
+Run `scripts/export_sqlite_to_parquet.sh ./rusty-home.sqlite [OUTPUT_DIRECTORY]` on a snapshot with the DuckDB CLI and SQLite extension. The default destination is `~/sqlite_backup`. The script replaces the `device_state/` and `home_state/` directories and writes `series_catalog.parquet`, `energy_reading.parquet`, `feedback.parquet`, `user_trigger.parquet`, `command_execution.parquet` and `item_availability.parquet`. Availability is a snapshot, not history.
+
+The export requires the `command_execution` table. `command_execution.parquet` contains only [successful dispatches](commands-and-automation.md), with the original `command_json`, extracted `command_type`, timestamp, ID, target, source and optional `user_trigger_id` for joining to `user_trigger.parquet`. An invalid JSON payload retains its raw text with a NULL type.
 
 Read `home_state/**/*.parquet` or `device_state/**/*.parquet` with Hive partitioning. UTC `year` and `month` come from the paths only. `next_timestamp` is the next recorded change for the same series in `(timestamp, id)` order, or NULL for its last record. It can cross partitions and downtime. Do not treat it as proof of [continuous observation](core.md#timestamp-semantics). Include earlier partitions when looking for the state at a boundary.
 

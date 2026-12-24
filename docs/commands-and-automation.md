@@ -21,9 +21,15 @@ Confirm protocols and physical IDs; adapter state mappings are not evidence of a
 | `UnobservableDeduplicated` | Dispatch only when it differs from the latest successful command for the target |
 | `UnobservableRepeatable` | Dispatch unless the same command was successfully sent less than 30 seconds ago |
 
-The latest successful command is held per target in the in-memory `CommandExecutionRepository`. It is not stored in SQLite and is lost on restart. Source and trigger IDs are trace metadata, not part of the equality check. A different command is not blocked by the same-command window. Reflection takes precedence over debounce.
+`CommandExecutionRepository` caches the latest successful dispatch per target. It appends each success to SQLite `command_execution` with its UTC timestamp in microseconds, target external ID, full command JSON, rule source and optional user trigger ID. Source and trigger IDs do not affect equality. A different command is not blocked by the same-command window. Reflection takes precedence over debounce.
 
 Only a successful dispatch records an execution. If a TRV report confirms the command between the first check and the write, the second check returns `AlreadyReflected`. No MQTT write or debounce entry follows. Errors in either check count as command errors in traces and metrics. Missing required feedback can produce an error rather than an assumption that the effect is reflected. Do not add per-command cooldown infrastructure for this guard.
+
+Before automation starts, the repository loads the highest execution ID per target with its original timestamp. It never replays commands. An invalid latest payload, target mismatch or invalid timestamp logs a warning and leaves that target without history. It does not restore an older row.
+
+Dispatch success does not confirm the physical effect. A crash between dispatch and persistence can cause a repeat. A write failure logs an error but keeps the in-memory guard and successful result. Neither execution history nor trigger history restores the planner’s activation history.
+
+Command JSON and target external IDs are storage contracts. The top-level key is the snake_case command type. `push_notify` uses `operation`, `recipient` and `notification`. Washing machine show commands also include `state` and, for `in_progress`, `progress` and `estimated_end`. A change to either value makes a new command. Dismissals need neither. Home Assistant builds a separate notification payload.
 
 Source: `app/src/command/client.rs`, `app/src/command/adapter/persistence.rs`, `app/src/command/domain/mod.rs`.
 

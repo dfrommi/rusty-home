@@ -22,7 +22,11 @@ impl Rule for InformWindowOpen {
     fn evaluate(&self, ctx: &RuleEvaluationContext) -> anyhow::Result<super::RuleResult> {
         let command = match self {
             InformWindowOpen::PushNotification(recipient) if self.preconditions_fulfilled_push(recipient, ctx)? => {
-                PushNotify::Show(*recipient, PushNotification::WindowOpened).into()
+                PushNotify::Show {
+                    recipient: *recipient,
+                    notification: PushNotification::WindowOpened,
+                }
+                .into()
             }
             InformWindowOpen::NotificationLightLivingRoom if self.preconditions_fulfilled_light(ctx)? => {
                 SetLightNotification {

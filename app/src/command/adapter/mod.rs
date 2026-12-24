@@ -85,7 +85,10 @@ impl CommandDispatcher {
             Command::PushNotify(PushNotify::Dismiss(target)) => {
                 self.homeassistant.dismiss_push_notification(*target).await
             }
-            Command::PushNotify(PushNotify::Show(recipient, notification)) => {
+            Command::PushNotify(PushNotify::Show {
+                recipient,
+                notification,
+            }) => {
                 self.homeassistant
                     .show_push_notification(*recipient, *notification)
                     .await

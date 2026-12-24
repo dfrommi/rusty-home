@@ -14,14 +14,15 @@ pub struct CommandModule {
 }
 
 impl CommandModule {
-    pub fn new(
+    pub async fn new(
+        db: infrastructure::SQLiteDatabase,
         tasmota: TasmotaClient,
         z2m: Z2mClient,
         lgtv: LgTvClient,
         ha_client: HomeAssistantClient,
         nuki: &crate::settings::NukiSettings,
         thermostat: ThermostatClient,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
         let tasmota_executor = adapter::TasmotaCommandExecutor::new(tasmota);
         let ha_executor = adapter::HomeAssistantCommandExecutor::new(ha_client);
         let z2m_executor = adapter::Z2mCommandExecutor::new(z2m);
@@ -37,9 +38,9 @@ impl CommandModule {
             ha_executor,
             thermostat_executor,
         );
-        Self {
-            client: CommandClient::new(dispatcher, CommandExecutionRepository::default()),
-        }
+        Ok(Self {
+            client: CommandClient::new(dispatcher, CommandExecutionRepository::new(db).await?),
+        })
     }
 
     pub fn client(&self) -> CommandClient {

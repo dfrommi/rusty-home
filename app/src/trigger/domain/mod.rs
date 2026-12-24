@@ -116,7 +116,7 @@ mod serialization {
 
     #[test]
     fn fan_speed_round_trips_as_a_string() {
-        for speed in ["Off", "Low", "Medium", "High"] {
+        for speed in ["off", "low", "medium", "high"] {
             let payload = json!({"type": "fan_speed", "fan": "living_room_air_purifier", "airflow": speed});
             let trigger: UserTrigger = serde_json::from_value(payload.clone()).unwrap();
             assert_json_eq!(trigger, payload);

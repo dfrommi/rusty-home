@@ -160,13 +160,13 @@ mod test {
                     demand: Percent(42.5),
                 },
             }),
-            Command::PushNotify(PushNotify::Show(
-                PushRecipient::Dennis,
-                PushNotification::WashingMachine(WashingMachineState::InProgress {
+            Command::PushNotify(PushNotify::Show {
+                recipient: PushRecipient::Dennis,
+                notification: PushNotification::WashingMachine(WashingMachineState::InProgress {
                     progress: Percent(70.0),
                     estimated_end: DateTime::from_static_iso("2025-01-01T12:00:00Z"),
                 }),
-            )),
+            }),
             Command::PushNotify(PushNotify::Dismiss(PushNotifyTarget::WindowOpened(PushRecipient::Sabine))),
             Command::SetLightNotification(SetLightNotification {
                 device: NotificationLight::LivingRoom,
@@ -188,6 +188,23 @@ mod test {
         for command in commands {
             let json = serde_json::to_string(&command).unwrap();
             assert_eq!(serde_json::from_str::<Command>(&json).unwrap(), command);
+        }
+    }
+
+    #[test]
+    fn persisted_fan_and_notification_contracts() {
+        let end = crate::core::time::DateTime::from_static_iso("2025-01-01T12:00:00Z");
+        for payload in [
+            json!({"control_fan": {"device": "bedroom_dehumidifier", "speed": "medium"}}),
+            json!({"push_notify": {"operation": "show", "recipient": "dennis", "notification": "window_opened"}}),
+            json!({"push_notify": {"operation": "dismiss", "recipient": "dennis", "notification": "window_opened"}}),
+            json!({"push_notify": {"operation": "show", "recipient": "dennis", "notification": "washing_machine",
+                "state": "in_progress", "progress": 70.0, "estimated_end": end}}),
+            json!({"push_notify": {"operation": "show", "recipient": "dennis", "notification": "washing_machine", "state": "done"}}),
+            json!({"push_notify": {"operation": "dismiss", "recipient": "dennis", "notification": "washing_machine"}}),
+        ] {
+            let command: Command = serde_json::from_value(payload.clone()).unwrap();
+            assert_json_eq!(command, payload);
         }
     }
 
@@ -220,7 +237,10 @@ mod test {
 
     #[test]
     fn notification_targets_have_clear_ids_and_display() {
-        let push_command = Command::PushNotify(PushNotify::Show(PushRecipient::Dennis, PushNotification::WindowOpened));
+        let push_command = Command::PushNotify(PushNotify::Show {
+            recipient: PushRecipient::Dennis,
+            notification: PushNotification::WindowOpened,
+        });
         let push_target = CommandTarget::from(&push_command);
 
         assert_eq!(push_target.ext_id().to_string(), "push_notify_target::window_opened::dennis");

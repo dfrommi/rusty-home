@@ -63,7 +63,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::frontends::tests::test_database;
+    use crate::test_support::test_database;
 
     #[actix_web::test]
     async fn records_sender_and_original_text_at_submission_time() -> anyhow::Result<()> {

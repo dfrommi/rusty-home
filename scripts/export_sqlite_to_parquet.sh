@@ -85,6 +85,13 @@ COPY (
 ) TO 'user_trigger.parquet' (FORMAT parquet, COMPRESSION zstd);
 
 COPY (
+    SELECT id, make_timestamptz(timestamp_us) AS timestamp, target,
+           json_keys(try_cast(command AS JSON))[1] AS command_type, command AS command_json,
+           source, user_trigger_id
+    FROM src.command_execution ORDER BY timestamp_us, id
+) TO 'command_execution.parquet' (FORMAT parquet, COMPRESSION zstd);
+
+COPY (
     SELECT source, item, make_timestamptz(last_seen_us) AS last_seen,
            marked_offline::BOOLEAN AS marked_offline,
            make_timestamptz(entry_updated_us) AS entry_updated, disabled::BOOLEAN AS disabled

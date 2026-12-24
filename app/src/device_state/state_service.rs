@@ -197,15 +197,7 @@ fn invalidate_latest(cache: &LatestValues, id: DeviceStateId) {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        fs,
-        path::PathBuf,
-        sync::{atomic::AtomicU64, mpsc},
-        thread,
-        time::Duration,
-    };
-
-    use infrastructure::SQLiteDatabase;
+    use std::{sync::mpsc, thread, time::Duration};
 
     use super::*;
     use crate::{
@@ -297,15 +289,7 @@ mod tests {
 
     #[tokio::test]
     async fn sqlite_write_failure_is_returned_without_emitting_state_events() -> anyhow::Result<()> {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "rusty-home-device-state-write-failure-{}-{id}.sqlite",
-            std::process::id()
-        ));
-        fs::File::create_new(&path)?;
-        let database_file = TestFile(path);
-        let database = SQLiteDatabase::open(&database_file.0)?;
+        let (_file, database) = crate::test_support::test_database()?;
         let repository = {
             let connection = database.for_writing()?;
             SQLiteDeviceStateRepository::new(&connection)?
@@ -334,14 +318,6 @@ mod tests {
                 .is_err()
         );
         Ok(())
-    }
-
-    struct TestFile(PathBuf);
-
-    impl Drop for TestFile {
-        fn drop(&mut self) {
-            let _ = fs::remove_file(&self.0);
-        }
     }
 
     #[test]

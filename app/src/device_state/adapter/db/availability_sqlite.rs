@@ -86,23 +86,12 @@ impl SQLiteDeviceAvailabilityRepository {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use std::{fs, path::PathBuf, sync::atomic::AtomicU64};
-
-    use infrastructure::SQLiteDatabase;
-
     use crate::{
         core::time::DateTime,
         device_state::{DeviceAvailabilityItem, DeviceAvailabilityRecord},
     };
 
     use super::SQLiteDeviceAvailabilityRepository;
-
-    static NEXT_TEST_FILE_ID: AtomicU64 = AtomicU64::new(0);
-
-    fn test_file() -> PathBuf {
-        let id = NEXT_TEST_FILE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        std::env::temp_dir().join(format!("rusty-home-availability-sqlite-{}-{id}.db", std::process::id()))
-    }
 
     #[test]
     fn invalid_timestamps_return_an_error() -> anyhow::Result<()> {
@@ -119,9 +108,7 @@ mod tests {
 
     #[test]
     fn stores_and_updates_availability_records() -> anyhow::Result<()> {
-        let path = test_file();
-        fs::File::create_new(&path)?;
-        let database = SQLiteDatabase::open(&path)?;
+        let (_file, database) = crate::test_support::test_database()?;
         let repository = {
             let connection = database.for_writing()?;
             SQLiteDeviceAvailabilityRepository::new(&connection)?
@@ -156,8 +143,6 @@ mod tests {
         };
         assert_eq!(records, vec![record]);
 
-        drop(database);
-        fs::remove_file(path)?;
         Ok(())
     }
 }

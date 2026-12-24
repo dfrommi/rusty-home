@@ -30,20 +30,10 @@ fn clients(db: SQLiteDatabase) -> anyhow::Result<(DeviceStateClient, TriggerClie
     Ok((devices, TriggerModule::new(db, event_channel(1, "triggers").0)?.client()))
 }
 
-struct TestFile(std::path::PathBuf);
-
-impl Drop for TestFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
 #[tokio::test]
 async fn temperatures_and_activity_drive_the_radiator_command() -> anyhow::Result<()> {
-    let path = std::env::temp_dir().join(format!("rusty-heating-{}.sqlite", std::process::id()));
-    std::fs::File::create_new(&path)?;
-    let file = TestFile(path);
-    let (devices, triggers) = clients(SQLiteDatabase::open(&file.0)?)?;
+    let (_file, db) = crate::test_support::test_database()?;
+    let (devices, triggers) = clients(db)?;
     let radiator = Radiator::LivingRoomBig;
     let zone = radiator.heating_zone();
     let target = CommandTarget::from(SetHeatingTarget { device: radiator });
@@ -113,10 +103,8 @@ async fn temperatures_and_activity_drive_the_radiator_command() -> anyhow::Resul
 async fn temperature_change_reads_history_before_retention_and_commit() -> anyhow::Result<()> {
     use crate::home_state::{Temperature, TemperatureChange};
 
-    let path = std::env::temp_dir().join(format!("rusty-history-{}.sqlite", rand::random::<u64>()));
-    std::fs::File::create_new(&path)?;
-    let file = TestFile(path);
-    let (devices, triggers) = clients(SQLiteDatabase::open(&file.0)?)?;
+    let (_file, db) = crate::test_support::test_database()?;
+    let (devices, triggers) = clients(db)?;
     DateTime::from_static_iso("2026-01-01T12:00:00Z")
         .eval_timeshifted(async {
             let radiator = Radiator::LivingRoomBig;

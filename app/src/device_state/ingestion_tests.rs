@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::{TestDatabaseFile, test_database};
 use crate::{core::unit::DegreeCelsius, t};
 use adapter::IncomingData;
 use futures::poll;
@@ -33,23 +34,13 @@ impl IncomingDataSource for Source {
     }
 }
 
-struct TestFile(std::path::PathBuf);
-
-impl Drop for TestFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
 fn test_client(
     changes: tokio::sync::watch::Sender<()>,
     updates: EventEmitter<DataPoint<DeviceStateValue>>,
-) -> anyhow::Result<(TestFile, DeviceStateClient)> {
-    let path = std::env::temp_dir().join(format!("rusty-ingestion-{}.sqlite", rand::random::<u64>()));
-    std::fs::File::create_new(&path)?;
-    let file = TestFile(path);
+) -> anyhow::Result<(TestDatabaseFile, DeviceStateClient)> {
+    let (file, db) = test_database()?;
     let client = DeviceStateClient::new(
-        SQLiteDatabase::open(&file.0)?,
+        db,
         DeviceAvailabilityConfig {
             default_offline_after: t!(1 hours),
             overrides: vec![],

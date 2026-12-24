@@ -133,14 +133,6 @@ fn availability_status(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
-    use std::{
-        fs,
-        path::PathBuf,
-        sync::atomic::{AtomicU64, Ordering},
-    };
-
-    use infrastructure::SQLiteDatabase;
-
     use super::*;
     use crate::{device_state::DeviceAvailabilityOverride, t};
     fn record(item: DeviceAvailabilityItem, timestamp: DateTime, disabled: bool) -> DeviceAvailabilityRecord {
@@ -155,15 +147,7 @@ mod tests {
 
     #[test]
     fn sqlite_write_failure_is_returned_to_the_caller() -> anyhow::Result<()> {
-        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "rusty-home-availability-write-failure-{}-{id}.sqlite",
-            std::process::id()
-        ));
-        fs::File::create_new(&path)?;
-        let file = TestFile(path);
-        let database = SQLiteDatabase::open(&file.0)?;
+        let (_file, database) = crate::test_support::test_database()?;
         let repository = {
             let connection = database.for_writing()?;
             SQLiteDeviceAvailabilityRepository::new(&connection)?
@@ -187,14 +171,6 @@ mod tests {
         };
         assert!(service.handle_update(availability).is_err());
         Ok(())
-    }
-
-    struct TestFile(PathBuf);
-
-    impl Drop for TestFile {
-        fn drop(&mut self) {
-            let _ = fs::remove_file(&self.0);
-        }
     }
 
     #[test]

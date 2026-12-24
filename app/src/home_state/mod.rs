@@ -170,7 +170,7 @@ mod tests {
         trigger::TriggerModule,
     };
     use anyhow::Context;
-    use infrastructure::{SQLiteDatabase, event_channel};
+    use infrastructure::event_channel;
 
     #[tokio::test(start_paused = true)]
     async fn device_bursts_debounce_but_cannot_delay_reconciliation_or_triggers() {
@@ -205,9 +205,7 @@ mod tests {
 
     #[test]
     fn publication_separates_changes_from_updates_and_preserves_latest_point_time() -> anyhow::Result<()> {
-        let path = std::env::temp_dir().join(format!("rusty-publication-{}.sqlite", rand::random::<u64>()));
-        std::fs::File::create_new(&path)?;
-        let db = SQLiteDatabase::open(&path)?;
+        let (_file, db) = crate::test_support::test_database()?;
         let (trigger_tx, trigger_rx) = event_channel(1, "triggers");
         let (device_changes, device_rx) = watch::channel(());
         let (device_updates, _device_updates_rx) = event_channel(1, "device_updates");
@@ -289,8 +287,6 @@ mod tests {
             .for_reading()?
             .query_row("SELECT count(*) FROM home_state", [], |row| row.get::<_, i64>(0))?;
         assert_eq!(rows, 0, "event publication must not write history");
-        drop((module, triggers, db));
-        std::fs::remove_file(path)?;
         Ok(())
     }
 }

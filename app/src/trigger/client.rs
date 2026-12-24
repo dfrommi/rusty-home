@@ -95,34 +95,10 @@ mod tests {
     use super::*;
     use crate::trigger::{OnOffDevice, TriggerModule, UserTrigger, UserTriggerTarget};
     use rusqlite::params;
-    use std::{
-        fs,
-        path::PathBuf,
-        sync::atomic::{AtomicU64, Ordering},
-    };
-
-    struct TestFile(PathBuf);
-
-    impl TestFile {
-        fn new() -> anyhow::Result<Self> {
-            static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!("rusty-home-triggers-{}-{id}.sqlite", std::process::id()));
-            fs::File::create_new(&path)?;
-            Ok(Self(path))
-        }
-    }
-
-    impl Drop for TestFile {
-        fn drop(&mut self) {
-            let _ = fs::remove_file(&self.0);
-        }
-    }
 
     #[tokio::test]
     async fn trigger_is_saved_and_lifecycle_uses_sqlite_ids() -> anyhow::Result<()> {
-        let file = TestFile::new()?;
-        let db = SQLiteDatabase::open(&file.0)?;
+        let (_file, db) = crate::test_support::test_database()?;
         let (tx, mut events) = infrastructure::event_channel(8, "test");
         let module = TriggerModule::new(db.clone(), tx)?;
         let client = module.client();
@@ -174,8 +150,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_expiry_rolls_back_execution_start() -> anyhow::Result<()> {
-        let file = TestFile::new()?;
-        let db = SQLiteDatabase::open(&file.0)?;
+        let (_file, db) = crate::test_support::test_database()?;
         let (tx, _events) = infrastructure::event_channel(8, "test");
         let client = TriggerModule::new(db.clone(), tx)?.client();
         for on in [true, false] {
@@ -199,8 +174,7 @@ mod tests {
 
     #[tokio::test]
     async fn latest_trigger_is_targeted_all_time_and_as_of_the_requested_time() -> anyhow::Result<()> {
-        let file = TestFile::new()?;
-        let db = SQLiteDatabase::open(&file.0)?;
+        let (_file, db) = crate::test_support::test_database()?;
         let (tx, _events) = infrastructure::event_channel(8, "test");
         let module = TriggerModule::new(db.clone(), tx)?;
         let client = module.client();
@@ -281,8 +255,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_sqlite_insert_does_not_make_trigger_visible_or_emit_event() -> anyhow::Result<()> {
-        let file = TestFile::new()?;
-        let db = SQLiteDatabase::open(&file.0)?;
+        let (_file, db) = crate::test_support::test_database()?;
         let (tx, mut events) = infrastructure::event_channel(8, "test");
         let module = TriggerModule::new(db.clone(), tx)?;
         let client = module.client();
@@ -311,8 +284,7 @@ mod tests {
 
     #[tokio::test]
     async fn latest_trigger_list_filters_future_and_invalid_rows() -> anyhow::Result<()> {
-        let file = TestFile::new()?;
-        let db = SQLiteDatabase::open(&file.0)?;
+        let (_file, db) = crate::test_support::test_database()?;
         let (tx, _events) = infrastructure::event_channel(8, "test");
         let module = TriggerModule::new(db.clone(), tx)?;
         let client = module.client();

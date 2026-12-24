@@ -38,7 +38,3 @@ reqwest-middleware = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 assert-json-diff = { workspace = true }
 mockito = { workspace = true }
-
-linfa = { workspace = true }
-linfa-linear = { workspace = true }
-ndarray = { workspace = true }

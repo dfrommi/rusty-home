@@ -67,8 +67,3 @@ assert-json-diff = "2"
 mockito = "1"
 
 rand = "0.8"
-
-linfa = "0.8"
-linfa-linear = "0.8"
-#Needs to be aligned with linfa and linfa-linear
-ndarray = "0.16.1"

@@ -57,7 +57,7 @@ impl TriggerService {
             .into_iter()
             .filter(|execution| seen_targets.insert(execution.target()))
             .map(|mut execution| {
-                execution.active_until = execution.active_until.filter(|until| now <= *until);
+                execution.active_from = execution.active_from.filter(|from| *from <= now);
                 execution
             })
             .collect())
@@ -70,7 +70,6 @@ impl TriggerService {
 
         if let Some(execution) = &mut execution {
             execution.active_from = execution.active_from.filter(|active_from| *active_from <= now);
-            execution.active_until = execution.active_until.filter(|active_until| *active_until <= now);
         }
 
         Ok(execution)
@@ -238,13 +237,29 @@ mod tests {
             }
         }
 
-        let at_now = now
-            .eval_timeshifted(async { client.get_latest_trigger(&heater_target) })
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("Missing latest heater trigger"))?;
-        assert_eq!(at_now.id.value(), 11);
-        assert_eq!(at_now.active_from, None);
-        assert_eq!(at_now.active_until, None);
+        for (at, id, from, until, active) in [
+            (now, 11, None, Some(active_until), true),
+            (active_from, 11, Some(active_from), Some(active_until), true),
+            (active_until, 11, Some(active_from), Some(active_until), false),
+            (now + t!(3 minutes), 11, Some(active_from), Some(active_until), false),
+            (now + t!(6 minutes), 12, None, None, true),
+        ] {
+            at.eval_timeshifted(async {
+                let single = client
+                    .get_latest_trigger(&heater_target)?
+                    .context("Missing heater trigger")?;
+                let latest = client.get_latest_triggers()?;
+                assert_eq!(latest.len(), 1);
+                for trigger in [&single, &latest[0]] {
+                    assert_eq!(trigger.id.value(), id);
+                    assert_eq!(trigger.active_from, from);
+                    assert_eq!(trigger.active_until, until);
+                    assert_eq!(trigger.is_active(), active);
+                }
+                anyhow::Ok(())
+            })
+            .await?;
+        }
 
         let old = now
             .eval_timeshifted(async { client.get_latest_trigger(&old_target) })
@@ -253,18 +268,6 @@ mod tests {
         assert_eq!(old.id.value(), 1);
         assert_eq!(old.active_until, Some(old_until));
 
-        let at_start = active_from
-            .eval_timeshifted(async { client.get_latest_trigger(&heater_target) })
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("Missing trigger at active start"))?;
-        assert_eq!(at_start.active_from, Some(active_from));
-        assert_eq!(at_start.active_until, None);
-
-        let at_end = active_until
-            .eval_timeshifted(async { client.get_latest_trigger(&heater_target) })
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("Missing trigger at active end"))?;
-        assert_eq!(at_end.active_until, Some(active_until));
         Ok(())
     }
 
@@ -330,7 +333,8 @@ mod tests {
             let latest = service.get_latest_triggers()?;
             assert_eq!(latest.len(), 1);
             assert_eq!(latest[0].id.value(), 4);
-            assert_eq!(latest[0].active_until, None);
+            assert_eq!(latest[0].active_until, Some(start - t!(1 minutes)));
+            assert!(!latest[0].is_active());
             Ok(())
         })
         .await

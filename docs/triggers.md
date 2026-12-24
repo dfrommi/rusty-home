@@ -10,7 +10,7 @@ Triggers persist user requests with a logical target, creation time, execution-s
 
 The planner sets execution start with `set_triggers_active_from_if_unset` and expires older requests with `disable_triggers_before_except`.
 
-`get_latest_triggers()` returns the latest request per target as of the current time. Callers filter activity where needed. `get_latest_trigger(target)` also permits inactive latest requests; this supports historical comparisons. Shifted-time reads exclude future creation times and hide execution-start times that are still in the future.
+`get_latest_triggers()` returns the latest request per target as of the current time. Callers filter activity where needed. `get_latest_trigger(target)` also permits inactive latest requests; this supports historical comparisons. Both lookups preserve the stored expiry, even for inactive requests. Shifted-time reads exclude future creation times and hide execution-start times that are still in the future.
 
 Source: `app/src/trigger/mod.rs`, `app/src/trigger/service.rs`, `app/src/trigger/adapter/db_sqlite.rs`.
 

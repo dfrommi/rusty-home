@@ -10,14 +10,7 @@ description: Use for historical analysis of Rusty Home measurements, state chang
 Use the user's specified snapshot or export if provided. Otherwise, reuse the gitignored `.home-data/parquet/` export if both state datasets have typed value columns and the backup start in `.home-data/backup-start.utc` covers the request. For new feedback, missing typed columns or an unknown or insufficient cutoff, refresh the same directory. Run from the repository root with SSH access to `home` and the DuckDB CLI:
 
 ```bash
-set -e
-work="$PWD/.home-data"
-mkdir -p -m 700 "$work"
-rm -f "$work/backup-start.utc"
-started=$(date -u '+%FT%TZ')
-scripts/backup_live_sqlite_db.sh "$work/home.sqlite"
-scripts/export_sqlite_to_parquet.sh "$work/home.sqlite" "$work/parquet"
-printf '%s\n' "$started" > "$work/backup-start.utc"
+scripts/refresh_home_data.sh
 ```
 
 Reuse the same export for follow-up queries. If backup or export fails, stop and report the failure. Treat the export as incomplete until a successful refresh. Keep household data out of Git.

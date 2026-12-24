@@ -21,6 +21,8 @@ After both state repositories register their tags, `app/src/series_catalog.rs` s
 
 ### Parquet export
 
+Run `scripts/refresh_home_data.sh` with SSH access to `home` and the DuckDB CLI to refresh `.home-data/home.sqlite` and `.home-data/parquet/`. The script records the UTC backup start in `.home-data/backup-start.utc` only after a successful export. A missing marker means the local export is not verified.
+
 Run `scripts/export_sqlite_to_parquet.sh ./rusty-home.sqlite [OUTPUT_DIRECTORY]` on a snapshot with the DuckDB CLI and SQLite extension. The default destination is `~/sqlite_backup`. The script replaces the `device_state/` and `home_state/` directories and writes `series_catalog.parquet`, `energy_reading.parquet`, `feedback.parquet`, `user_trigger.parquet`, `command_execution.parquet` and `item_availability.parquet`. Availability is a snapshot, not history.
 
 The export requires the `command_execution` table. `command_execution.parquet` contains only [successful dispatches](commands-and-automation.md), with the original `command_json`, extracted `command_type`, timestamp, ID, target, source and optional `user_trigger_id` for joining to `user_trigger.parquet`. An invalid JSON payload retains its raw text with a NULL type.

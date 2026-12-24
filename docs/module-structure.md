@@ -30,6 +30,12 @@ See the [knowledge index](index.md) for each area's reference and [architecture]
 
 Start with a module and, for cross-context calls, a cheaply cloneable client. Add a service only when it simplifies the implementation.
 
+## Maps and caches
+
+- Use `HashMap` when the owner already has mutable access for writes, or builds the map once and then shares it read-only. For example, `StateCalculationContext` builds `trace_contexts` before calculation starts.
+- Use `moka::sync::Cache` when callers share a cache and update entries through `&self` with synchronous operations. Command execution history is an example. Prefer this over adding a `Mutex` just to share a cache.
+- Use `moka::future::Cache` when cache work needs to await, for example when concurrent misses for one key should share an asynchronous HTTP request. An async caller alone is not a reason to enable Moka’s `future` feature.
+
 ## Code Organization Conventions
 
 - **Tests**: inline `#[cfg(test)] mod tests` in the same file as the code under test. Descriptive snake_case names describing scenario and expected outcome.

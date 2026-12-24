@@ -21,7 +21,7 @@ Confirm protocols and physical IDs; adapter state mappings are not evidence of a
 | `UnobservableDeduplicated` | Dispatch only when it differs from the latest successful command for the target |
 | `UnobservableRepeatable` | Dispatch unless the same command was successfully sent less than 30 seconds ago |
 
-`CommandExecutionRepository` caches the latest successful dispatch per target. It appends each success to SQLite `command_execution` with its UTC timestamp in microseconds, target external ID, full command JSON, rule source and optional user trigger ID. Source and trigger IDs do not affect equality. A different command is not blocked by the same-command window. Reflection takes precedence over debounce.
+`CommandExecutionRepository` keeps the latest successful dispatch per target in a shared synchronous cache. The set of targets is fixed. Entries have no expiry or capacity limit because eviction could cause a duplicate dispatch. It appends each success to SQLite `command_execution` with its UTC timestamp in microseconds, target external ID, full command JSON, rule source and optional user trigger ID. Source and trigger IDs do not affect equality. A different command is not blocked by the same-command window. Reflection takes precedence over debounce.
 
 Only a successful dispatch records an execution. If a TRV report confirms the command between the first check and the write, the second check returns `AlreadyReflected`. No MQTT write or debounce entry follows. Errors in either check count as command errors in traces and metrics. Missing required feedback can produce an error rather than an assumption that the effect is reflected. Do not add per-command cooldown infrastructure for this guard.
 

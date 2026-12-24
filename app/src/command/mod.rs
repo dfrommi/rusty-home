@@ -14,7 +14,7 @@ pub struct CommandModule {
 }
 
 impl CommandModule {
-    pub async fn new(
+    pub fn new(
         db: infrastructure::SQLiteDatabase,
         tasmota: TasmotaClient,
         z2m: Z2mClient,
@@ -39,7 +39,7 @@ impl CommandModule {
             thermostat_executor,
         );
         Ok(Self {
-            client: CommandClient::new(dispatcher, CommandExecutionRepository::new(db).await?),
+            client: CommandClient::new(dispatcher, CommandExecutionRepository::new(db)?),
         })
     }
 

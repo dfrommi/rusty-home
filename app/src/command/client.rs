@@ -80,17 +80,14 @@ impl CommandClient {
         source: &ExternalId,
         trigger: Option<&UserTriggerId>,
     ) -> anyhow::Result<CommandExecutionResult> {
-        let latest_execution = self.execution_repository.latest_for(target).await;
+        let latest_execution = self.execution_repository.latest_for(target);
         let command_state = self.dispatcher.command_state(command, snapshot).await?;
         if let Some(result) = skip_reason(command, command_state, latest_execution.as_ref()) {
             return Ok(result);
         }
         let result = self.dispatcher.dispatch(command).await?;
         if result == CommandExecutionResult::Executed
-            && let Err(error) = self
-                .execution_repository
-                .record_execution(command, source, trigger)
-                .await
+            && let Err(error) = self.execution_repository.record_execution(command, source, trigger)
         {
             tracing::error!(%target, %error, "Command dispatched but execution could not be saved");
         }

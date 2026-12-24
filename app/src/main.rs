@@ -102,8 +102,7 @@ pub async fn main() -> anyhow::Result<()> {
         ha.clone(),
         &settings.nuki,
         thermostat_client,
-    )
-    .await?;
+    )?;
 
     let automation_module =
         AutomationModule::new(home_state_module.client(), command_module.client(), trigger_module.client());

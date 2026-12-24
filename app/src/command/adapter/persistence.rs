@@ -1,6 +1,6 @@
 use anyhow::{Context, ensure};
 use infrastructure::SQLiteDatabase;
-use moka::future::Cache;
+use moka::sync::Cache;
 use rusqlite::{Connection, params};
 
 use crate::{
@@ -22,24 +22,20 @@ pub struct CommandExecutionRepository {
 }
 
 impl CommandExecutionRepository {
-    pub async fn new(db: SQLiteDatabase) -> anyhow::Result<Self> {
-        let executions = {
+    pub fn new(db: SQLiteDatabase) -> anyhow::Result<Self> {
+        let last_executions = {
             let connection = db.for_writing()?;
             connection.execute_batch(include_str!("command_execution.sql"))?;
             load_latest(&connection)?
         };
-        let last_executions = Cache::builder().build();
-        for execution in executions {
-            last_executions.insert(execution.command.target(), execution).await;
-        }
         Ok(Self { db, last_executions })
     }
 
-    pub async fn latest_for(&self, target: &CommandTarget) -> Option<CommandExecution> {
-        self.last_executions.get(target).await
+    pub fn latest_for(&self, target: &CommandTarget) -> Option<CommandExecution> {
+        self.last_executions.get(target)
     }
 
-    pub async fn record_execution(
+    pub fn record_execution(
         &self,
         command: &Command,
         source: &ExternalId,
@@ -47,15 +43,13 @@ impl CommandExecutionRepository {
     ) -> anyhow::Result<()> {
         let created = t!(now);
         let target = command.target();
-        self.last_executions
-            .insert(
-                target.clone(),
-                CommandExecution {
-                    command: command.clone(),
-                    created,
-                },
-            )
-            .await;
+        self.last_executions.insert(
+            target.clone(),
+            CommandExecution {
+                command: command.clone(),
+                created,
+            },
+        );
         let payload = serde_json::to_string(command)?;
         ensure!(
             serde_json::from_str::<Command>(&payload)? == *command,
@@ -69,19 +63,21 @@ impl CommandExecutionRepository {
     }
 }
 
-fn load_latest(connection: &Connection) -> anyhow::Result<Vec<CommandExecution>> {
+fn load_latest(connection: &Connection) -> anyhow::Result<Cache<CommandTarget, CommandExecution>> {
     // Insertion order matches the cache even when the clock moves backwards.
     let mut statement = connection.prepare(
         "SELECT id, target, command, timestamp_us FROM command_execution
          WHERE id IN (SELECT max(id) FROM command_execution GROUP BY target)",
     )?;
     let mut rows = statement.query([])?;
-    let mut executions = Vec::new();
+    let executions = Cache::builder().build();
     while let Some(row) = rows.next()? {
         let id: i64 = row.get(0)?;
         let target: String = row.get(1)?;
         match parse_execution(&target, &row.get::<_, String>(2)?, row.get(3)?) {
-            Ok(execution) => executions.push(execution),
+            Ok(execution) => {
+                executions.insert(execution.command.target(), execution);
+            }
             Err(error) => tracing::warn!(id, %target, %error, "Ignoring invalid latest command execution"),
         }
     }
@@ -106,7 +102,7 @@ mod tests {
     #[tokio::test]
     async fn restart_restores_latest_success_per_target_without_replaying_older_rows() -> anyhow::Result<()> {
         let (_file, db) = test_database()?;
-        let repo = CommandExecutionRepository::new(db.clone()).await?;
+        let repo = CommandExecutionRepository::new(db.clone())?;
         let source = ExternalId::new_static("rule", "test");
         let power = |power_on| {
             Command::SetPower(SetPower {
@@ -116,12 +112,12 @@ mod tests {
         };
         let dismiss = Command::PushNotify(PushNotify::Dismiss(PushNotifyTarget::WindowOpened(PushRecipient::Dennis)));
         let now = DateTime::from_static_iso("2025-01-01T12:00:00Z");
-        repo.record_execution(&power(true), &source, None).await?;
-        now.eval_timeshifted(repo.record_execution(&power(false), &source, Some(&42.into())))
+        repo.record_execution(&power(true), &source, None)?;
+        now.eval_timeshifted(async { repo.record_execution(&power(false), &source, Some(&42.into())) })
             .await?;
-        repo.record_execution(&dismiss, &source, None).await?;
-        let restored = CommandExecutionRepository::new(db.clone()).await?;
-        let latest = restored.latest_for(&power(true).target()).await.unwrap();
+        repo.record_execution(&dismiss, &source, None)?;
+        let restored = CommandExecutionRepository::new(db.clone())?;
+        let latest = restored.latest_for(&power(true).target()).unwrap();
         assert_eq!(latest.command, power(false));
         assert_eq!(latest.created, now);
         let count: i64 = db.for_reading()?.query_row(
@@ -135,16 +131,16 @@ mod tests {
                 .execute("UPDATE command_execution SET command='invalid' WHERE user_trigger_id=42", [])?,
             1
         );
-        let restored = CommandExecutionRepository::new(db).await?;
-        assert!(restored.latest_for(&power(true).target()).await.is_none());
-        assert_eq!(restored.latest_for(&dismiss.target()).await.unwrap().command, dismiss);
+        let restored = CommandExecutionRepository::new(db)?;
+        assert!(restored.latest_for(&power(true).target()).is_none());
+        assert_eq!(restored.latest_for(&dismiss.target()).unwrap().command, dismiss);
         Ok(())
     }
 
-    #[tokio::test]
-    async fn failed_write_keeps_in_memory_guard() -> anyhow::Result<()> {
+    #[test]
+    fn failed_write_keeps_in_memory_guard() -> anyhow::Result<()> {
         let (_file, db) = test_database()?;
-        let repo = CommandExecutionRepository::new(db.clone()).await?;
+        let repo = CommandExecutionRepository::new(db.clone())?;
         db.for_writing()?.execute("DROP TABLE command_execution", [])?;
         let command = Command::SetPower(SetPower {
             device: PowerToggle::Dehumidifier,
@@ -152,10 +148,9 @@ mod tests {
         });
         assert!(
             repo.record_execution(&command, &ExternalId::new_static("rule", "test"), None)
-                .await
                 .is_err()
         );
-        assert_eq!(repo.latest_for(&command.target()).await.unwrap().command, command);
+        assert_eq!(repo.latest_for(&command.target()).unwrap().command, command);
         Ok(())
     }
 }

@@ -2,21 +2,16 @@ use r#macro::Id;
 
 use super::{Rule, RuleEvaluationContext, RuleResult};
 use crate::command::Command;
-use crate::core::domain::HeatingZone;
 use crate::core::time::Duration;
 use crate::home_state::{FanActivity, PowerAvailable};
 use crate::t;
 use crate::trigger::*;
 
 #[derive(Debug, Clone, Id)]
-pub struct UserTriggerAction {
-    target: UserTriggerTarget,
-}
-
-impl UserTriggerAction {
-    pub fn new(target: UserTriggerTarget) -> Self {
-        Self { target }
-    }
+pub enum UserTriggerAction {
+    DevicePower(OnOffDevice),
+    FanSpeed(FanActivity),
+    OpenDoor(Door),
 }
 
 impl Rule for UserTriggerAction {
@@ -29,7 +24,7 @@ impl Rule for UserTriggerAction {
             }
         };
 
-        let Some(latest_trigger) = ctx.latest_trigger(self.target.clone()) else {
+        let Some(latest_trigger) = ctx.latest_trigger(self.target()) else {
             tracing::info!("No user-trigger found, skipping");
             return Ok(RuleResult::Skip);
         };
@@ -44,12 +39,8 @@ impl Rule for UserTriggerAction {
             return Ok(RuleResult::Skip);
         }
 
-        let command = into_command(&latest_trigger.trigger);
-
-        let Some(command) = command else {
-            tracing::info!("Trigger not handled by this action, skipping");
-            return Ok(RuleResult::Skip);
-        };
+        let command =
+            into_command(&latest_trigger.trigger).ok_or_else(|| anyhow::anyhow!("Unexpected trigger for {self:?}"))?;
 
         tracing::info!("User-trigger accepted");
 
@@ -58,36 +49,37 @@ impl Rule for UserTriggerAction {
 }
 
 impl UserTriggerAction {
+    fn target(&self) -> UserTriggerTarget {
+        match self {
+            Self::DevicePower(device) => UserTriggerTarget::DevicePower(device.clone()),
+            Self::FanSpeed(fan) => UserTriggerTarget::FanSpeed(*fan),
+            Self::OpenDoor(door) => UserTriggerTarget::OpenDoor(door.clone()),
+        }
+    }
+
     fn default_duration(&self, ctx: &RuleEvaluationContext) -> Option<Duration> {
-        match self.target {
-            UserTriggerTarget::DevicePower(OnOffDevice::BedroomAirPurifier) => Some(t!(15 minutes)),
-            UserTriggerTarget::DevicePower(OnOffDevice::InfraredHeater) => Some(t!(30 minutes)),
-            UserTriggerTarget::DevicePower(OnOffDevice::Dehumidifier) => Some(t!(15 minutes)),
-            UserTriggerTarget::DevicePower(
-                OnOffDevice::LivingRoomTvEnergySaving | OnOffDevice::LivingRoomTvAmbilight,
-            ) => match ctx.current_dp(PowerAvailable::LivingRoomTv) {
-                Ok(dp) if dp.value => Some(dp.timestamp.elapsed()),
-                Ok(_) => None,
-                Err(e) => {
-                    tracing::error!("Error getting current state of living room tv: {:?}", e);
-                    None
+        match self {
+            Self::DevicePower(OnOffDevice::BedroomAirPurifier) => Some(t!(15 minutes)),
+            Self::DevicePower(OnOffDevice::InfraredHeater) => Some(t!(30 minutes)),
+            Self::DevicePower(OnOffDevice::Dehumidifier) => Some(t!(15 minutes)),
+            Self::DevicePower(OnOffDevice::LivingRoomTvEnergySaving | OnOffDevice::LivingRoomTvAmbilight) => {
+                match ctx.current_dp(PowerAvailable::LivingRoomTv) {
+                    Ok(dp) if dp.value => Some(dp.timestamp.elapsed()),
+                    Ok(_) => None,
+                    Err(e) => {
+                        tracing::error!("Error getting current state of living room tv: {:?}", e);
+                        None
+                    }
                 }
-            },
-            UserTriggerTarget::FanSpeed(FanActivity::BedroomDehumidifier) => Some(t!(1 hours)),
-            UserTriggerTarget::FanSpeed(FanActivity::LivingRoomAirPurifier) => Some(t!(15 minutes)),
-            UserTriggerTarget::Heating(HeatingZone::LivingRoom)
-            | UserTriggerTarget::Heating(HeatingZone::Bedroom)
-            | UserTriggerTarget::Heating(HeatingZone::Kitchen)
-            | UserTriggerTarget::Heating(HeatingZone::RoomOfRequirements) => None,
-            UserTriggerTarget::Heating(HeatingZone::Bathroom) => Some(t!(30 minutes)),
-            UserTriggerTarget::Remote(RemoteTriggerTarget::BedroomDoorRemote) => Some(t!(60 minutes)),
-            UserTriggerTarget::Remote(RemoteTriggerTarget::BedframeRemote) => Some(t!(60 minutes)),
-            UserTriggerTarget::OpenDoor(_) => Some(t!(30 seconds)),
+            }
+            Self::FanSpeed(FanActivity::BedroomDehumidifier) => Some(t!(1 hours)),
+            Self::FanSpeed(FanActivity::LivingRoomAirPurifier) => Some(t!(15 minutes)),
+            Self::OpenDoor(_) => Some(t!(30 seconds)),
         }
     }
 
     fn is_one_shot(&self) -> bool {
-        matches!(self.target, UserTriggerTarget::OpenDoor(_))
+        matches!(self, Self::OpenDoor(_))
     }
 }
 
@@ -103,12 +95,7 @@ fn into_command(trigger: &UserTrigger) -> Option<Command> {
             };
             Some(ControlFan { device, speed: *speed }.into())
         }
-        UserTrigger::Heating { .. } => {
-            tracing::info!("Heating state trigger handled elsewhere, skipping");
-            None
-        }
-        UserTrigger::Remote(RemoteTrigger::BedroomDoorRemote(_)) => None,
-        UserTrigger::Remote(RemoteTrigger::BedframeRemote(_)) => None,
+        UserTrigger::Heating { .. } | UserTrigger::Remote(_) => None,
         UserTrigger::OpenDoor { door: Door::Building } => Some(
             BuzzDoor {
                 device: Lock::BuildingEntrance,

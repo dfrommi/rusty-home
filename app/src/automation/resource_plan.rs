@@ -10,7 +10,7 @@ use crate::command::{
 };
 use crate::core::domain::Radiator;
 use crate::home_state::FanActivity;
-use crate::trigger::{Door, OnOffDevice, UserTriggerTarget};
+use crate::trigger::{Door, OnOffDevice};
 
 /// Single source of truth: what controls each device and in what order.
 /// The first rule to produce a command wins. The global default is appended below.
@@ -23,7 +23,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             }
             .into(),
             vec![
-                UserTriggerAction::new(UserTriggerTarget::DevicePower(OnOffDevice::BedroomAirPurifier)).into(),
+                UserTriggerAction::DevicePower(OnOffDevice::BedroomAirPurifier).into(),
                 PurifyAir::BedroomSleepPreparation.into(),
                 BlockAutomation::AtNight.into(),
                 PurifyAir::BedroomAfterVentilation.into(),
@@ -35,7 +35,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             }
             .into(),
             vec![
-                UserTriggerAction::new(UserTriggerTarget::DevicePower(OnOffDevice::Dehumidifier)).into(),
+                UserTriggerAction::DevicePower(OnOffDevice::Dehumidifier).into(),
                 BlockAutomation::AtNight.into(),
                 Dehumidify::Bathroom.into(),
             ],
@@ -48,7 +48,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             vec![
                 AutoTurnOff::IrHeater.into(),
                 RemoteTurnOff::InfraredHeater.into(),
-                UserTriggerAction::new(UserTriggerTarget::DevicePower(OnOffDevice::InfraredHeater)).into(),
+                UserTriggerAction::DevicePower(OnOffDevice::InfraredHeater).into(),
             ],
         ),
         (
@@ -56,7 +56,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
                 device: PowerToggle::LivingRoomTvAmbilight,
             }
             .into(),
-            vec![UserTriggerAction::new(UserTriggerTarget::DevicePower(OnOffDevice::LivingRoomTvAmbilight)).into()],
+            vec![UserTriggerAction::DevicePower(OnOffDevice::LivingRoomTvAmbilight).into()],
         ),
         // --- Fan devices ---
         (
@@ -66,7 +66,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             .into(),
             vec![
                 RemoteTurnOff::BedroomDehumidifier.into(),
-                UserTriggerAction::new(UserTriggerTarget::FanSpeed(FanActivity::BedroomDehumidifier)).into(),
+                UserTriggerAction::FanSpeed(FanActivity::BedroomDehumidifier).into(),
                 BlockAutomation::AtNight.into(),
                 Dehumidify::Bedroom.into(),
             ],
@@ -77,7 +77,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
             }
             .into(),
             vec![
-                UserTriggerAction::new(UserTriggerTarget::FanSpeed(FanActivity::LivingRoomAirPurifier)).into(),
+                UserTriggerAction::FanSpeed(FanActivity::LivingRoomAirPurifier).into(),
                 BlockAutomation::AtNight.into(),
                 BlockAutomation::WhenPresenceInLivingRoom.into(),
                 PurifyAir::LivingRoom.into(),
@@ -96,7 +96,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
                 device: EnergySavingDevice::LivingRoomTv,
             }
             .into(),
-            vec![UserTriggerAction::new(UserTriggerTarget::DevicePower(OnOffDevice::LivingRoomTvEnergySaving)).into()],
+            vec![UserTriggerAction::DevicePower(OnOffDevice::LivingRoomTvEnergySaving).into()],
         ),
         // --- Notifications ---
         (
@@ -128,7 +128,7 @@ pub fn resource_plans() -> Vec<(CommandTarget, Vec<HomeAction>)> {
                 device: crate::command::Lock::BuildingEntrance,
             }
             .into(),
-            vec![UserTriggerAction::new(UserTriggerTarget::OpenDoor(Door::Building)).into()],
+            vec![UserTriggerAction::OpenDoor(Door::Building).into()],
         ),
     ];
 

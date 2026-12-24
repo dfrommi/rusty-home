@@ -29,6 +29,8 @@ Source: `app/src/command/service.rs`, `app/src/command/adapter/persistence.rs`, 
 
 ## Resource plans and rule results
 
+`UserTriggerAction` supports device power, fan speed and door requests only. It sets the duration for each supported action. Heating and remote requests have separate consumers with their own time limits where needed.
+
 On a snapshot notification or a 30-second tick, automation drains the pending notifications and reads one latest snapshot from `HomeStateClient`. This also works if a newer notification was dropped on overflow. It does not replay intermediate snapshots or missed ticks. A plan runs to completion before another starts.
 
 `resource_plans()` in `app/src/automation/resource_plan.rs` associates each `CommandTarget` with a priority-ordered list of `HomeAction` rules. Confirm the target, insertion position, and interaction with user overrides and blocking rules before changing priority.

@@ -1,5 +1,7 @@
 # Home behavior investigations
 
+Use an investigation to assess resident feedback or decide whether a change improves how the home behaves. For routine maintenance (sensor mappings, payload fixes, refactoring or deployment), use normal tests and update affected documentation. No investigation record is needed unless the work follows up on feedback or an existing investigation.
+
 Use `improve-home-behavior` to process resident feedback or revisit a decision. Keep one `analysis/<topic>/investigation.md` per behavior. Reuse the topic across sessions. Store reusable queries or calibration scripts beside the record. Keep snapshots, raw notes and personal identifiers outside Git.
 
 ## Resume in a new session

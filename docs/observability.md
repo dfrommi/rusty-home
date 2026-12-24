@@ -145,6 +145,8 @@ The planning root is `plan_for_home` in `app/src/automation/planner.rs`. Plannin
 
 Resource spans override `otel.name` with the `CommandTarget` display. Each evaluated rule has a `process_action` span with `action` and `resource`. The winning span stays open through execution so state lookups and `execute_command` share the same parent. Command execution appears under `execute_command` in `app/src/command/client.rs` and records command type, target, state, source, user origin, and `outcome`.
 
+For `execute_command` queries, use `span.command_target` for the device or notification. The `target` key can also contain the tracing module path. `span.user_generated` is a Boolean. Older traces can contain both Boolean and string values for this key. `span.command` contains the JSON payload. The `command_execution` metric uses the resource display name, not the device label.
+
 **A successful span does not prove backend delivery.** Reflected or deduplicated commands also produce successful outcomes. Use `outcome=executed` or the structured `command_executed` log event to identify a dispatch. Command execution failures produce `outcome=error` and `command_error` logs.
 
 See [commands and automation](commands-and-automation.md) for the authoritative execution decision table and in-memory repository semantics. There is no planner `should_execute` span in the current implementation.

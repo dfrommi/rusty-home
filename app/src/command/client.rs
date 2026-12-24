@@ -1,10 +1,11 @@
 use infrastructure::TraceContext;
 use r#macro::Id;
 use std::sync::Arc;
+use tracing::Instrument;
 
 use crate::{
     command::{
-        Command, CommandState, CommandTarget,
+        Command, CommandDisplayParts, CommandState, CommandTarget,
         adapter::{CommandExecution, CommandExecutionRepository},
     },
     core::id::ExternalId,
@@ -38,18 +39,6 @@ impl CommandClient {
         }
     }
 
-    #[tracing::instrument(
-        name = "execute_command",
-        skip_all,
-        fields(
-            source = %source,
-            user_generated = user_trigger_id.is_some(),
-            command_type = command.display_parts().command_type,
-            target = command.display_parts().target,
-            state = command.display_parts().state,
-            outcome = tracing::field::Empty,
-        )
-    )]
     pub async fn execute(
         &self,
         command: Command,
@@ -57,14 +46,37 @@ impl CommandClient {
         user_trigger_id: Option<UserTriggerId>, //TODO correlation_id instead of DB id
         snapshot: &StateSnapshot,
     ) -> anyhow::Result<CommandExecutionResult> {
-        let outcome = self.try_execute(&command, snapshot).await;
-        add_to_trace(&command, &source, user_trigger_id.is_some(), &outcome);
-        outcome
+        let display_parts = command.display_parts();
+        let user_generated = user_trigger_id.is_some();
+        let span = tracing::info_span!(
+            "execute_command",
+            source = %source,
+            user_generated,
+            command_type = display_parts.command_type,
+            target = display_parts.target,
+            command_target = display_parts.target,
+            state = display_parts.state,
+        );
+        async {
+            let target = CommandTarget::from(&command);
+            let outcome = self.try_execute(&command, &target, snapshot).await;
+            let trace = TraceContext::current();
+            trace.record_json("command", &serde_json::json!(command));
+            record_outcome(&trace, &target, &outcome);
+            log_execution(&display_parts, &source, user_generated, &outcome);
+            outcome
+        }
+        .instrument(span)
+        .await
     }
 
-    async fn try_execute(&self, command: &Command, snapshot: &StateSnapshot) -> anyhow::Result<CommandExecutionResult> {
-        let target = CommandTarget::from(command);
-        let latest_execution = self.execution_repository.latest_for(&target).await;
+    async fn try_execute(
+        &self,
+        command: &Command,
+        target: &CommandTarget,
+        snapshot: &StateSnapshot,
+    ) -> anyhow::Result<CommandExecutionResult> {
+        let latest_execution = self.execution_repository.latest_for(target).await;
         let command_state = self.dispatcher.command_state(command, snapshot).await?;
         if let Some(result) = skip_reason(command, command_state, latest_execution.as_ref()) {
             return Ok(result);
@@ -97,34 +109,17 @@ fn skip_reason(
     }
 }
 
-fn add_to_trace(
-    command: &Command,
-    source: &ExternalId,
-    user_generated: bool,
-    outcome: &anyhow::Result<CommandExecutionResult>,
-) {
-    let target = CommandTarget::from(command);
-    let display_parts = command.display_parts();
-
-    let current_trace = TraceContext::current();
-
-    let result = match &outcome {
+fn record_outcome(trace: &TraceContext, target: &CommandTarget, outcome: &anyhow::Result<CommandExecutionResult>) {
+    let result = match outcome {
         Ok(result) => result.ext_id().variant_name().to_owned(),
         Err(_) => "error".to_owned(),
     };
 
-    current_trace
-        .record("command_type", display_parts.command_type)
-        .record("command_target", &display_parts.target)
-        .record("state", &display_parts.state)
-        .record("source", source.to_string())
-        .record("user_generated", user_generated.to_string())
-        .record("outcome", result.as_str())
-        .record_json("command", &serde_json::json!(command));
+    trace.record("outcome", result.as_str());
 
-    match &outcome {
-        Ok(_) => current_trace.set_ok(),
-        Err(error) => current_trace.set_error(error.to_string()),
+    match outcome {
+        Ok(_) => trace.set_ok(),
+        Err(error) => trace.set_error(error.to_string()),
     }
 
     let metric_target = target.to_string();
@@ -132,8 +127,15 @@ fn add_to_trace(
         "command_execution",
         &[("target", metric_target.as_str()), ("result", result.as_str())],
     );
+}
 
-    match &outcome {
+fn log_execution(
+    display_parts: &CommandDisplayParts,
+    source: &ExternalId,
+    user_generated: bool,
+    outcome: &anyhow::Result<CommandExecutionResult>,
+) {
+    match outcome {
         Ok(CommandExecutionResult::Executed) => tracing::info!(
             event = "command_executed",
             command_type = display_parts.command_type,

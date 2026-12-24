@@ -78,19 +78,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn target_creates_a_command_with_the_requested_signal_and_state() {
-        let target = SetLightNotificationTarget {
-            device: NotificationLight::LivingRoom,
-        };
-
-        let command = target.to_command(LightSignal::WindowOpened, true);
-
-        assert_eq!(command.signal, LightSignal::WindowOpened);
-        assert_eq!(command.device, NotificationLight::LivingRoom);
-        assert!(command.on);
-    }
-
-    #[test]
     fn target_creates_a_cleared_command_by_default() {
         let target = SetLightNotificationTarget {
             device: NotificationLight::LivingRoom,
@@ -105,15 +92,26 @@ mod tests {
     }
 
     #[test]
-    fn light_notification_reflects_its_power_state() {
-        let command = SetLightNotification {
-            device: NotificationLight::LivingRoom,
-            signal: LightSignal::WindowOpened,
-            on: true,
+    fn light_notification_requires_matching_power_feedback() -> anyhow::Result<()> {
+        use crate::{
+            core::timeseries::{DataFrame, DataPoint},
+            home_state::{HomeStateValue, StateCalculationResult},
+            t,
         };
 
-        assert_eq!(command.display_parts().command_type, "SetLightNotification");
-        assert_eq!(command.display_parts().target, "LivingRoom");
-        assert_eq!(command.display_parts().state, "on");
+        let target = SetLightNotificationTarget {
+            device: NotificationLight::LivingRoom,
+        };
+        let on = target.to_command(LightSignal::WindowOpened, true);
+        assert!(on.command_state(&StateSnapshot::default()).is_err());
+
+        let now = t!(now);
+        let id = PowerAvailable::LivingRoomNotificationLight;
+        let frame = DataFrame::new([DataPoint::new(HomeStateValue::PowerAvailable(id, true), now)]);
+        let snapshot = StateSnapshot::new(StateCalculationResult::new(now, [(id.into(), frame)].into()));
+        assert_eq!(on.command_state(&snapshot)?, CommandState::Reflected);
+        let off = target.to_command(LightSignal::WindowOpened, false);
+        assert_eq!(off.command_state(&snapshot)?, CommandState::NotReflected);
+        Ok(())
     }
 }

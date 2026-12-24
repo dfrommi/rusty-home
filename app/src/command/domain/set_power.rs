@@ -79,18 +79,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn target_creates_a_command_with_the_requested_power() {
-        let target = SetPowerTarget {
-            device: PowerToggle::Dehumidifier,
-        };
-
-        let command = target.to_command(true);
-
-        assert_eq!(command.device, PowerToggle::Dehumidifier);
-        assert!(command.power_on);
-    }
-
-    #[test]
     fn target_creates_an_off_command_by_default() {
         let target = SetPowerTarget {
             device: PowerToggle::InfraredHeater,

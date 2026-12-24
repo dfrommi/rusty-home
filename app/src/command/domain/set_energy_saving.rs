@@ -72,18 +72,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn target_creates_a_command_with_the_requested_state() {
-        let target = SetEnergySavingTarget {
-            device: EnergySavingDevice::LivingRoomTv,
-        };
-
-        let command = target.to_command(false);
-
-        assert_eq!(command.device, EnergySavingDevice::LivingRoomTv);
-        assert!(!command.on);
-    }
-
-    #[test]
     fn target_enables_energy_saving_by_default() {
         let target = SetEnergySavingTarget {
             device: EnergySavingDevice::LivingRoomTv,

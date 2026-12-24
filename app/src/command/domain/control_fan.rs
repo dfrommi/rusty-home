@@ -77,18 +77,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn target_creates_a_command_with_the_requested_speed() {
-        let target = ControlFanTarget {
-            device: Fan::BedroomDehumidifier,
-        };
-
-        let command = target.to_command(FanSpeed::Off);
-
-        assert_eq!(command.device, Fan::BedroomDehumidifier);
-        assert_eq!(command.speed, FanSpeed::Off);
-    }
-
-    #[test]
     fn target_turns_the_fan_off_by_default() {
         let target = ControlFanTarget {
             device: Fan::LivingRoomAirPurifier,

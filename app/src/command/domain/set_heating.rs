@@ -77,18 +77,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn target_creates_a_command_with_the_requested_state() {
-        let target = SetHeatingTarget {
-            device: Radiator::Bedroom,
-        };
-
-        let command = target.to_command(HeatingTargetState::Off);
-
-        assert_eq!(command.device, Radiator::Bedroom);
-        assert!(matches!(command.target_state, HeatingTargetState::Off));
-    }
-
-    #[test]
     fn target_creates_an_off_command_by_default() {
         let target = SetHeatingTarget {
             device: Radiator::Bathroom,

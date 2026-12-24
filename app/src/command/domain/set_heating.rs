@@ -74,7 +74,7 @@ impl SetHeating {
 }
 
 impl SetHeatingTarget {
-    pub(super) fn to_default_command(&self) -> Option<SetHeating> {
+    pub(super) fn to_default_command(self) -> Option<SetHeating> {
         Some(self.to_command(HeatingTargetState::Off))
     }
 }

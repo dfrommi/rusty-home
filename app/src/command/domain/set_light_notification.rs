@@ -68,7 +68,7 @@ impl SetLightNotification {
 }
 
 impl SetLightNotificationTarget {
-    pub(super) fn to_default_command(&self) -> Option<SetLightNotification> {
+    pub(super) fn to_default_command(self) -> Option<SetLightNotification> {
         Some(self.to_command(LightSignal::WindowOpened, false))
     }
 }

@@ -109,8 +109,8 @@ impl PushNotify {
 }
 
 impl PushNotifyTarget {
-    pub(super) fn to_default_command(&self) -> Option<PushNotify> {
-        PushNotify::Dismiss(*self).into()
+    pub(super) fn to_default_command(self) -> Option<PushNotify> {
+        Some(PushNotify::Dismiss(self))
     }
 }
 

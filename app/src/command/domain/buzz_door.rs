@@ -39,7 +39,7 @@ impl BuzzDoor {
         }
     }
 
-    pub(super) fn command_state(&self, _snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub fn command_state(&self, _snapshot: &StateSnapshot) -> Result<CommandState> {
         Ok(CommandState::UnobservableRepeatable)
     }
 }

@@ -54,7 +54,7 @@ impl SetLightNotification {
         }
     }
 
-    pub(super) fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
         let state_item = match self.device {
             NotificationLight::LivingRoom => PowerAvailable::LivingRoomNotificationLight,
         };

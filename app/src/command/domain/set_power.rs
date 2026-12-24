@@ -51,7 +51,7 @@ impl SetPower {
         }
     }
 
-    pub(super) fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
         let powered_item = match self.device {
             PowerToggle::BedroomAirPurifier => PowerAvailable::BedroomAirPurifier,
             PowerToggle::Dehumidifier => PowerAvailable::Dehumidifier,

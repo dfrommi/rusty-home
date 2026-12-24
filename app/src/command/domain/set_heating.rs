@@ -1,13 +1,11 @@
 use crate::{
-    command::{CommandDisplayParts, CommandState},
+    command::CommandDisplayParts,
     core::{
         domain::Radiator,
         range::Range,
         unit::{DegreeCelsius, Percent},
     },
-    home_state::StateSnapshot,
 };
-use anyhow::Result;
 use r#macro::Id;
 use serde::{Deserialize, Serialize};
 
@@ -66,11 +64,6 @@ impl SetHeating {
             state: self.target_state.to_string(),
         }
     }
-
-    pub(super) fn command_state(&self, _snapshot: &StateSnapshot) -> Result<CommandState> {
-        // Idle does not confirm Off. Only the dispatcher can check the latest TRV configuration.
-        anyhow::bail!("SetHeating reflection requires the thermostat ACL")
-    }
 }
 
 impl SetHeatingTarget {
@@ -82,15 +75,6 @@ impl SetHeatingTarget {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_home_snapshot_cannot_confirm_thermostat_off() {
-        let command = SetHeating {
-            device: Radiator::Kitchen,
-            target_state: HeatingTargetState::Off,
-        };
-        assert!(command.command_state(&StateSnapshot::default()).is_err());
-    }
 
     #[test]
     fn target_creates_a_command_with_the_requested_state() {

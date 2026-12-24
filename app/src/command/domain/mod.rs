@@ -72,18 +72,6 @@ impl Command {
             Command::BuzzDoor(command) => command.display_parts(),
         }
     }
-
-    pub fn command_state(&self, snapshot: &crate::home_state::StateSnapshot) -> anyhow::Result<CommandState> {
-        match self {
-            Command::SetPower(command) => command.command_state(snapshot),
-            Command::SetHeating(command) => command.command_state(snapshot),
-            Command::PushNotify(command) => command.command_state(snapshot),
-            Command::SetLightNotification(command) => command.command_state(snapshot),
-            Command::SetEnergySaving(command) => command.command_state(snapshot),
-            Command::ControlFan(command) => command.command_state(snapshot),
-            Command::BuzzDoor(command) => command.command_state(snapshot),
-        }
-    }
 }
 
 impl CommandTarget {

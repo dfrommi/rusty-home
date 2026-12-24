@@ -56,7 +56,12 @@ impl CommandDispatcher {
             } else {
                 CommandState::NotReflected
             }),
-            _ => command.command_state(snapshot),
+            Command::SetPower(command) => command.command_state(snapshot),
+            Command::PushNotify(command) => command.command_state(snapshot),
+            Command::SetLightNotification(command) => command.command_state(snapshot),
+            Command::SetEnergySaving(command) => command.command_state(snapshot),
+            Command::ControlFan(command) => command.command_state(snapshot),
+            Command::BuzzDoor(command) => command.command_state(snapshot),
         }
     }
     pub async fn dispatch(&self, command: &Command) -> anyhow::Result<CommandExecutionResult> {

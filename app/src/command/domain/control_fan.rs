@@ -51,7 +51,7 @@ impl ControlFan {
         }
     }
 
-    pub(super) fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
         let state_device = match self.device {
             Fan::BedroomDehumidifier => FanActivity::BedroomDehumidifier,
             Fan::LivingRoomAirPurifier => FanActivity::LivingRoomAirPurifier,

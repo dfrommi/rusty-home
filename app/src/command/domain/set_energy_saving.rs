@@ -49,7 +49,7 @@ impl SetEnergySaving {
         }
     }
 
-    pub(super) fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
+    pub fn command_state(&self, snapshot: &StateSnapshot) -> Result<CommandState> {
         let state_device = match self.device {
             EnergySavingDevice::LivingRoomTv => EnergySaving::LivingRoomTv,
         };

@@ -10,12 +10,12 @@ if (($# > 0)); then
   printf -v docker_build_args ' %q' "$@"
 fi
 
-rsync -az --delete \
+rsync -az --relative --delete \
   -e 'ssh -o RequestTTY=no -o RemoteCommand=none' \
-  --exclude .git \
-  --exclude .env \
-  --exclude target \
-  ./ "home:${remote_build_dir}/"
+  Cargo.toml Cargo.lock Dockerfile.runtime \
+  app/{Cargo.toml,src} \
+  lib/{macro,infrastructure}/{Cargo.toml,src} \
+  "home:${remote_build_dir}/"
 
 ssh -o RequestTTY=no -o RemoteCommand=none home "cd '${remote_build_dir}' && \
   cargo build --release --locked && \

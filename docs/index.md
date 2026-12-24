@@ -19,6 +19,7 @@ Use the [glossary](../GLOSSARY.md) for canonical terminology: **context** means 
 | Topic | Read when | What it documents |
 | --- | --- | --- |
 | [Architecture](architecture.md) | Tracing behavior across contexts | Input, derivation, planning, execution, and feedback |
+| [Deployment](deployment.md) | Building, deploying, or rolling back Rusty Home | Remote build, GHCR tags, and Compose |
 | [Anti-corruption layers](acl.md) | Integrating stateful or non-transparent external devices | Device-specific protocol state, operation intent, and adapter boundaries |
 | [Contexts and Rust module structure](module-structure.md) | Adding or restructuring application code | Wiring, services, clients, and code organization |
 | [Device state](device-state.md) | Integrating measurements or availability; checking Zigbee2MQTT reporting delays or scaling | Adapters, storage, events, and independent device mappings |

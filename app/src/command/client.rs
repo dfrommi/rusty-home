@@ -1,5 +1,6 @@
 use infrastructure::TraceContext;
 use r#macro::Id;
+use std::sync::Arc;
 
 use crate::{
     command::{
@@ -23,16 +24,17 @@ pub enum CommandExecutionResult {
     Executed,
 }
 
-pub struct CommandService {
-    dispatcher: CommandDispatcher,
-    execution_repository: CommandExecutionRepository,
+#[derive(Clone)]
+pub struct CommandClient {
+    dispatcher: Arc<CommandDispatcher>,
+    execution_repository: Arc<CommandExecutionRepository>,
 }
 
-impl CommandService {
-    pub fn new(dispatcher: CommandDispatcher, execution_repository: CommandExecutionRepository) -> Self {
+impl CommandClient {
+    pub(super) fn new(dispatcher: CommandDispatcher, execution_repository: CommandExecutionRepository) -> Self {
         Self {
-            dispatcher,
-            execution_repository,
+            dispatcher: Arc::new(dispatcher),
+            execution_repository: Arc::new(execution_repository),
         }
     }
 
@@ -48,7 +50,7 @@ impl CommandService {
             outcome = tracing::field::Empty,
         )
     )]
-    pub async fn execute_command(
+    pub async fn execute(
         &self,
         command: Command,
         source: ExternalId,
@@ -64,46 +66,34 @@ impl CommandService {
         let target = CommandTarget::from(command);
         let latest_execution = self.execution_repository.latest_for(&target).await;
         let command_state = self.dispatcher.command_state(command, snapshot).await?;
-        match execution_decision(command, command_state, latest_execution.as_ref()) {
-            ExecutionDecision::Debounced => Ok(CommandExecutionResult::Debounced),
-            ExecutionDecision::AlreadyReflected => Ok(CommandExecutionResult::AlreadyReflected),
-            ExecutionDecision::AlreadyExecuted => Ok(CommandExecutionResult::AlreadyExecuted),
-            ExecutionDecision::Execute => {
-                let result = self.dispatcher.dispatch(command).await?;
-                if result == CommandExecutionResult::Executed {
-                    self.execution_repository.record_execution(command.clone()).await;
-                }
-                Ok(result)
-            }
+        if let Some(result) = skip_reason(command, command_state, latest_execution.as_ref()) {
+            return Ok(result);
         }
+        let result = self.dispatcher.dispatch(command).await?;
+        if result == CommandExecutionResult::Executed {
+            self.execution_repository.record_execution(command.clone()).await;
+        }
+        Ok(result)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ExecutionDecision {
-    Debounced,
-    AlreadyReflected,
-    AlreadyExecuted,
-    Execute,
-}
-
-fn execution_decision(
+fn skip_reason(
     command: &Command,
     command_state: CommandState,
     latest_execution: Option<&CommandExecution>,
-) -> ExecutionDecision {
+) -> Option<CommandExecutionResult> {
     let same_command = latest_execution.is_some_and(|execution| execution.command == *command);
     let recent_same_command = latest_execution
         .is_some_and(|execution| execution.command == *command && execution.created.elapsed() < t!(30 seconds));
 
     match command_state {
-        CommandState::Reflected => ExecutionDecision::AlreadyReflected,
-        CommandState::NotReflected if recent_same_command => ExecutionDecision::Debounced,
-        CommandState::NotReflected => ExecutionDecision::Execute,
-        CommandState::UnobservableDeduplicated if same_command => ExecutionDecision::AlreadyExecuted,
-        CommandState::UnobservableDeduplicated => ExecutionDecision::Execute,
-        CommandState::UnobservableRepeatable if recent_same_command => ExecutionDecision::Debounced,
-        CommandState::UnobservableRepeatable => ExecutionDecision::Execute,
+        CommandState::Reflected => Some(CommandExecutionResult::AlreadyReflected),
+        CommandState::NotReflected if recent_same_command => Some(CommandExecutionResult::Debounced),
+        CommandState::NotReflected => None,
+        CommandState::UnobservableDeduplicated if same_command => Some(CommandExecutionResult::AlreadyExecuted),
+        CommandState::UnobservableDeduplicated => None,
+        CommandState::UnobservableRepeatable if recent_same_command => Some(CommandExecutionResult::Debounced),
+        CommandState::UnobservableRepeatable => None,
     }
 }
 
@@ -202,8 +192,8 @@ mod tests {
         let recent = execution(command.clone(), crate::t!(1 seconds));
 
         assert_eq!(
-            execution_decision(&command, CommandState::Reflected, Some(&recent)),
-            ExecutionDecision::AlreadyReflected
+            skip_reason(&command, CommandState::Reflected, Some(&recent)),
+            Some(CommandExecutionResult::AlreadyReflected)
         );
     }
 
@@ -217,13 +207,10 @@ mod tests {
         let stale = execution(command.clone(), crate::t!(1 minutes));
 
         assert_eq!(
-            execution_decision(&command, CommandState::NotReflected, Some(&recent)),
-            ExecutionDecision::Debounced
+            skip_reason(&command, CommandState::NotReflected, Some(&recent)),
+            Some(CommandExecutionResult::Debounced)
         );
-        assert_eq!(
-            execution_decision(&command, CommandState::NotReflected, Some(&stale)),
-            ExecutionDecision::Execute
-        );
+        assert_eq!(skip_reason(&command, CommandState::NotReflected, Some(&stale)), None);
     }
 
     #[test]
@@ -236,13 +223,10 @@ mod tests {
         let stale = execution(command.clone(), crate::t!(1 minutes));
 
         assert_eq!(
-            execution_decision(&command, CommandState::UnobservableRepeatable, Some(&recent)),
-            ExecutionDecision::Debounced
+            skip_reason(&command, CommandState::UnobservableRepeatable, Some(&recent)),
+            Some(CommandExecutionResult::Debounced)
         );
-        assert_eq!(
-            execution_decision(&command, CommandState::UnobservableRepeatable, Some(&stale)),
-            ExecutionDecision::Execute
-        );
+        assert_eq!(skip_reason(&command, CommandState::UnobservableRepeatable, Some(&stale)), None);
     }
 
     #[test]
@@ -252,12 +236,12 @@ mod tests {
         let dismiss = execution(phone_notification(false), crate::t!(1 minutes));
 
         assert_eq!(
-            execution_decision(&command, CommandState::UnobservableDeduplicated, Some(&previous)),
-            ExecutionDecision::AlreadyExecuted
+            skip_reason(&command, CommandState::UnobservableDeduplicated, Some(&previous)),
+            Some(CommandExecutionResult::AlreadyExecuted)
         );
         assert_eq!(
-            execution_decision(&command, CommandState::UnobservableDeduplicated, Some(&dismiss),),
-            ExecutionDecision::Execute
+            skip_reason(&command, CommandState::UnobservableDeduplicated, Some(&dismiss),),
+            None
         );
     }
 }

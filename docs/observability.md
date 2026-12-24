@@ -143,7 +143,7 @@ Discover available label values: `gcx logs labels -d grafanacloud-logs -l <label
 
 The planning root is `plan_for_home` in `app/src/automation/planner.rs`. Planning runs on snapshots and its regular timer; duration and child-span count must be measured from current traces, not assumed from a historical sample.
 
-Resource spans override `otel.name` with the `CommandTarget` display. Each evaluated rule has a `process_action` span with `action` and `resource`. The winning span stays open through execution so state lookups and `execute_command` share the same parent. Command execution appears under `execute_command` in `app/src/command/service.rs` and records command type, target, state, source, user origin, and `outcome`.
+Resource spans override `otel.name` with the `CommandTarget` display. Each evaluated rule has a `process_action` span with `action` and `resource`. The winning span stays open through execution so state lookups and `execute_command` share the same parent. Command execution appears under `execute_command` in `app/src/command/client.rs` and records command type, target, state, source, user origin, and `outcome`.
 
 **A successful span does not prove backend delivery.** Reflected or deduplicated commands also produce successful outcomes. Use `outcome=executed` or the structured `command_executed` log event to identify a dispatch. Command execution failures produce `outcome=error` and `command_error` logs.
 

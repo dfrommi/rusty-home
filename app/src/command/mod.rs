@@ -1,26 +1,16 @@
 mod adapter;
+mod client;
 mod domain;
-mod service;
 
+use crate::acl::thermostat::ThermostatClient;
 pub use domain::*;
 
 use crate::client::{HomeAssistantClient, LgTvClient, TasmotaClient, Z2mClient};
-use std::sync::Arc;
-
-use adapter::CommandDispatcher;
-use adapter::CommandExecutionRepository;
-pub use service::CommandExecutionResult;
-use service::CommandService;
-
-use crate::{acl::thermostat::ThermostatClient, core::id::ExternalId, trigger::UserTriggerId};
+use adapter::{CommandDispatcher, CommandExecutionRepository};
+pub use client::{CommandClient, CommandExecutionResult};
 
 pub struct CommandModule {
-    service: Arc<CommandService>,
-}
-
-#[derive(Clone)]
-pub struct CommandClient {
-    service: Arc<CommandService>,
+    client: CommandClient,
 }
 
 impl CommandModule {
@@ -47,28 +37,12 @@ impl CommandModule {
             ha_executor,
             thermostat_executor,
         );
-        let service = Arc::new(CommandService::new(dispatcher, CommandExecutionRepository::default()));
-
-        Self { service }
+        Self {
+            client: CommandClient::new(dispatcher, CommandExecutionRepository::default()),
+        }
     }
 
     pub fn client(&self) -> CommandClient {
-        CommandClient {
-            service: self.service.clone(),
-        }
-    }
-}
-
-impl CommandClient {
-    pub async fn execute(
-        &self,
-        command: Command,
-        source: ExternalId,
-        user_trigger_id: Option<UserTriggerId>,
-        snapshot: &crate::home_state::StateSnapshot,
-    ) -> anyhow::Result<CommandExecutionResult> {
-        self.service
-            .execute_command(command, source, user_trigger_id, snapshot)
-            .await
+        self.client.clone()
     }
 }

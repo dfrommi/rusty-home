@@ -2,12 +2,15 @@
 
 The composition root, `app/src/main.rs`, creates [event channels](infrastructure.md) and passes the typed endpoints to each context. Source for each application context is organized under `<context>/`:
 
-- `mod.rs` — defines the context's composition struct, which wires repositories and adapters. It provides `new(...)` and, for active contexts, a `run()` async loop.
-- `service.rs` — **business logic**: shared via `Arc`, emits events via `EventEmitter`.
+- `mod.rs` — defines the context's `Module`. It wires repositories and adapters and exposes clients and event subscriptions as needed. A module can serve as a factory without a `run()` loop.
+- `client.rs` — implements the context's public operations. Small clients can live in `mod.rs`.
+- `service.rs` (optional) — holds internal application logic when it needs a separate home, for example when a runner and a client use the same operations.
 - `domain/` — types and logic.
 - `adapter/` — external IO (DB, MQTT, HTTP).
 
-**Context client**: thin `Clone`-able `Arc<Service>` wrapper for cross-context calls. Exposed from the context, not the service.
+**Context client**: Consumers obtain a concrete `Client` from `Module::client()`. This keeps construction and cross-context calls consistent without requiring a forwarding layer. The client can implement operations directly and call adapters. Cloning it must be cheap and preserve shared state. For example, all command clients must see the same execution history. Share handles or use `Arc` for private dependencies as needed.
+
+Keep client fields and construction private to the context. Do not expose a service through a type alias or require consumers to wrap the client in `Arc`. To extract a service later, move the logic behind the existing client methods. Keep `Module::client()`, the client type, method signatures and clone behavior unchanged.
 
 **Downstream clients**: `app/src/client/` holds service-specific HTTP and MQTT protocol code shared by multiple contexts. Clients own endpoints, topics, wire types, and message formats. Context adapters select devices and operations and translate between wire and domain values. State and command mappings are independent. Keep single-context integrations in their adapters.
 
@@ -25,8 +28,7 @@ See the [knowledge index](index.md) for each area's reference and [architecture]
 
 ## Adding a new context
 
-Default to a context with a client and service unless it is a pure runner or stateless adapter.
-Keep wiring in `mod.rs`, logic in `service.rs`, types in `domain/`, and IO in `adapter/`.
+Start with a module and, for cross-context calls, a cheaply cloneable client. Add a service only when it simplifies the implementation.
 
 ## Code Organization Conventions
 

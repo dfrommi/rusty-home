@@ -6,7 +6,7 @@ Commands describe requested effects; automation chooses which request wins for a
 
 Command-specific structs and target types live in `app/src/command/domain/`. They implement `CommandBehavior` and `CommandTargetBehavior`; the aggregate enums delegate to them in `domain/mod.rs`. Command behavior defines the logical target, display parts, and state classification. Targets can provide a default command or return `None` for actions without one.
 
-`CommandService` owns execution checks. `CommandDispatcher` in `app/src/command/adapter/mod.rs` exhaustively matches commands and selects exactly one backend capability and physical target ID. There is no backend probing or fallback interface. Keep routing exhaustive so missing routes are compiler errors.
+`CommandClient` owns execution checks. `CommandDispatcher` in `app/src/command/adapter/mod.rs` exhaustively matches commands and selects exactly one backend capability and physical target ID. There is no backend probing or fallback interface. Keep routing exhaustive so missing routes are compiler errors.
 
 Confirm protocols and physical IDs; adapter state mappings are not evidence of a command route. Heating translation has device-specific constraints: read [heating control](heating-control.md) before changing it.
 
@@ -25,7 +25,7 @@ The latest successful command is held per target in the in-memory `CommandExecut
 
 Only a successful dispatch records an execution. If a TRV report confirms the command between the first check and the write, the second check returns `AlreadyReflected`. No MQTT write or debounce entry follows. Errors in either check count as command errors in traces and metrics. Missing required feedback can produce an error rather than an assumption that the effect is reflected. Do not add per-command cooldown infrastructure for this guard.
 
-Source: `app/src/command/service.rs`, `app/src/command/adapter/persistence.rs`, `app/src/command/domain/mod.rs`.
+Source: `app/src/command/client.rs`, `app/src/command/adapter/persistence.rs`, `app/src/command/domain/mod.rs`.
 
 ## Resource plans and rule results
 

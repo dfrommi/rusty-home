@@ -54,21 +54,9 @@ impl SetHeatingTarget {
     }
 }
 
-impl From<SetHeating> for SetHeatingTarget {
-    fn from(command: SetHeating) -> Self {
-        Self::from(&command)
-    }
-}
-
-impl From<&SetHeating> for SetHeatingTarget {
-    fn from(command: &SetHeating) -> Self {
-        Self { device: command.device }
-    }
-}
-
 impl SetHeating {
     pub(super) fn target(&self) -> SetHeatingTarget {
-        self.into()
+        SetHeatingTarget { device: self.device }
     }
 
     pub(super) fn display_parts(&self) -> CommandDisplayParts {

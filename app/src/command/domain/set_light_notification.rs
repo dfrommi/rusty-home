@@ -41,21 +41,9 @@ impl SetLightNotificationTarget {
     }
 }
 
-impl From<SetLightNotification> for SetLightNotificationTarget {
-    fn from(command: SetLightNotification) -> Self {
-        Self::from(&command)
-    }
-}
-
-impl From<&SetLightNotification> for SetLightNotificationTarget {
-    fn from(command: &SetLightNotification) -> Self {
-        Self { device: command.device }
-    }
-}
-
 impl SetLightNotification {
     pub(super) fn target(&self) -> SetLightNotificationTarget {
-        self.into()
+        SetLightNotificationTarget { device: self.device }
     }
 
     pub(super) fn display_parts(&self) -> CommandDisplayParts {

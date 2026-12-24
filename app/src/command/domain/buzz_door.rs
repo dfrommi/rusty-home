@@ -24,23 +24,11 @@ pub struct BuzzDoorTarget {
     pub device: Lock,
 }
 
-impl From<BuzzDoor> for BuzzDoorTarget {
-    fn from(command: BuzzDoor) -> Self {
-        Self::from(&command)
-    }
-}
-
-impl From<&BuzzDoor> for BuzzDoorTarget {
-    fn from(command: &BuzzDoor) -> Self {
-        Self {
-            device: command.device.clone(),
-        }
-    }
-}
-
 impl BuzzDoor {
     pub(super) fn target(&self) -> BuzzDoorTarget {
-        self.into()
+        BuzzDoorTarget {
+            device: self.device.clone(),
+        }
     }
 
     pub(super) fn display_parts(&self) -> CommandDisplayParts {

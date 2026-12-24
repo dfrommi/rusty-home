@@ -36,23 +36,11 @@ impl SetPowerTarget {
     }
 }
 
-impl From<SetPower> for SetPowerTarget {
-    fn from(command: SetPower) -> Self {
-        Self::from(&command)
-    }
-}
-
-impl From<&SetPower> for SetPowerTarget {
-    fn from(command: &SetPower) -> Self {
-        Self {
-            device: command.device.clone(),
-        }
-    }
-}
-
 impl SetPower {
     pub(super) fn target(&self) -> SetPowerTarget {
-        self.into()
+        SetPowerTarget {
+            device: self.device.clone(),
+        }
     }
 
     pub(super) fn display_parts(&self) -> CommandDisplayParts {

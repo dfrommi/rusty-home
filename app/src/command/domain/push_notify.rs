@@ -78,9 +78,9 @@ pub enum PushNotifyOperation {
     Dismiss,
 }
 
-impl From<&PushNotify> for PushNotifyTarget {
-    fn from(command: &PushNotify) -> Self {
-        match command {
+impl PushNotify {
+    pub(super) fn target(&self) -> PushNotifyTarget {
+        match self {
             PushNotify::Dismiss(target) => *target,
             PushNotify::Show(recipient, PushNotification::WindowOpened) => PushNotifyTarget::WindowOpened(*recipient),
             PushNotify::Show(recipient, PushNotification::WashingMachine { .. }) => {
@@ -88,15 +88,9 @@ impl From<&PushNotify> for PushNotifyTarget {
             }
         }
     }
-}
-
-impl PushNotify {
-    pub(super) fn target(&self) -> PushNotifyTarget {
-        PushNotifyTarget::from(self)
-    }
 
     pub(super) fn display_parts(&self) -> CommandDisplayParts {
-        let target: PushNotifyTarget = self.into();
+        let target = self.target();
         let operation = match self {
             PushNotify::Dismiss(_) => PushNotifyOperation::Dismiss,
             PushNotify::Show(_, _) => PushNotifyOperation::Show,

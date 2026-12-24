@@ -34,23 +34,11 @@ impl SetEnergySavingTarget {
     }
 }
 
-impl From<SetEnergySaving> for SetEnergySavingTarget {
-    fn from(command: SetEnergySaving) -> Self {
-        Self::from(&command)
-    }
-}
-
-impl From<&SetEnergySaving> for SetEnergySavingTarget {
-    fn from(command: &SetEnergySaving) -> Self {
-        Self {
-            device: command.device.clone(),
-        }
-    }
-}
-
 impl SetEnergySaving {
     pub(super) fn target(&self) -> SetEnergySavingTarget {
-        self.into()
+        SetEnergySavingTarget {
+            device: self.device.clone(),
+        }
     }
 
     pub(super) fn display_parts(&self) -> CommandDisplayParts {

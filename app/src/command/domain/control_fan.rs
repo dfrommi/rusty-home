@@ -36,23 +36,11 @@ impl ControlFanTarget {
     }
 }
 
-impl From<ControlFan> for ControlFanTarget {
-    fn from(command: ControlFan) -> Self {
-        Self::from(&command)
-    }
-}
-
-impl From<&ControlFan> for ControlFanTarget {
-    fn from(command: &ControlFan) -> Self {
-        Self {
-            device: command.device.clone(),
-        }
-    }
-}
-
 impl ControlFan {
     pub(super) fn target(&self) -> ControlFanTarget {
-        self.into()
+        ControlFanTarget {
+            device: self.device.clone(),
+        }
     }
 
     pub(super) fn display_parts(&self) -> CommandDisplayParts {

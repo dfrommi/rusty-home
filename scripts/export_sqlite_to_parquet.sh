@@ -18,7 +18,7 @@ trap 'rm -rf "$stage"' EXIT
 # Only publish after all queries succeed. Keep paths relative to the staging directory.
 (
 cd "$stage"
-duckdb -no-agent -bail :memory: <<SQL
+duckdb -no-agent -bail -list -noheader :memory: <<SQL
 LOAD sqlite;
 SET TimeZone = 'UTC';
 ATTACH '$source_sql' AS src (TYPE sqlite, READ_ONLY);
@@ -29,25 +29,12 @@ COPY (
     ORDER BY dataset, channel, name
 ) TO 'series_catalog.parquet' (FORMAT parquet, COMPRESSION zstd);
 
-COPY (
-    SELECT d.id, make_timestamptz(d.timestamp_us) AS timestamp,
-           make_timestamptz(lead(d.timestamp_us) OVER (
-               PARTITION BY d.tag_id ORDER BY d.timestamp_us, d.id
-           )) AS next_timestamp,
-           t.channel, t.name,
-           -- Keep the numeric Parquet contract for both REAL and JSON snapshots.
-           CASE WHEN json_type(payload) IN ('BIGINT','UBIGINT','DOUBLE','BOOLEAN') THEN payload::DOUBLE
-                WHEN t.channel = 'completion_time' THEN epoch_ms(json_extract_string(payload, '$')::TIMESTAMPTZ)::DOUBLE
-                WHEN t.channel = 'fan_activity' THEN CASE json_extract_string(payload, '$')
-                    WHEN 'Off' THEN 0 WHEN 'Low' THEN 2 WHEN 'Medium' THEN 3 WHEN 'High' THEN 4
-                    ELSE error('Unsupported fan speed at id ' || d.id) END
-                ELSE error('Unsupported device_state payload at id ' || d.id) END AS value,
-           year(timestamp) AS year, month(timestamp) AS month
-    FROM (SELECT *, value::JSON AS payload FROM src.device_state) d JOIN src.device_state_tag t ON t.id = d.tag_id
-    ORDER BY channel, name, timestamp, d.id
-) TO 'device_state' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month));
+SELECT error('Expected device_state.value to be TEXT')
+FROM information_schema.columns
+WHERE table_catalog = 'src' AND table_name = 'device_state'
+  AND column_name = 'value' AND data_type <> 'VARCHAR';
 
-COPY (
+CREATE MACRO state_history(dataset) AS TABLE (
     -- An optional field expires at the next whole payload, even when omitted there.
     WITH changes AS MATERIALIZED (
         SELECT id, tag_id, make_timestamptz(timestamp_us) AS timestamp,
@@ -55,7 +42,7 @@ COPY (
                    PARTITION BY tag_id ORDER BY timestamp_us, id
                )) AS next_timestamp,
                value::JSON AS payload, json_type(payload) AS kind
-        FROM src.home_state
+        FROM query_table('src.' || dataset)
     ), fields AS (
         SELECT id, tag_id, timestamp, next_timestamp, 'value' AS field, payload AS scalar, kind
         FROM changes WHERE kind <> 'OBJECT'
@@ -67,13 +54,16 @@ COPY (
     SELECT f.id, timestamp, next_timestamp, channel, name, field,
            CASE WHEN kind IN ('DOUBLE', 'BIGINT', 'UBIGINT') THEN scalar::DOUBLE
                 WHEN kind IN ('BOOLEAN', 'VARCHAR') THEN NULL
-                ELSE error('Unsupported home_state payload at id ' || f.id) END AS value_number,
+                ELSE error('Unsupported ' || dataset || ' payload at id ' || f.id) END AS value_number,
            CASE WHEN kind = 'BOOLEAN' THEN scalar::BOOLEAN END AS value_boolean,
            CASE WHEN kind = 'VARCHAR' THEN json_extract_string(scalar, '$') END AS value_string,
            year(timestamp) AS year, month(timestamp) AS month
-    FROM fields f JOIN src.home_state_tag t ON t.id = f.tag_id
+    FROM fields f JOIN query_table('src.' || dataset || '_tag') t ON t.id = f.tag_id
     ORDER BY channel, name, timestamp, f.id, field
-) TO 'home_state' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month));
+);
+
+COPY (FROM state_history('device_state')) TO 'device_state' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month));
+COPY (FROM state_history('home_state')) TO 'home_state' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month));
 
 COPY (
     SELECT id, type, name, value, make_timestamptz(timestamp_us) AS timestamp,
@@ -81,14 +71,9 @@ COPY (
     FROM src.energy_reading ORDER BY timestamp_us, id
 ) TO 'energy_reading.parquet' (FORMAT parquet, COMPRESSION zstd);
 
--- Older snapshots predate the feedback frontend. Keep the export schema stable.
-SET VARIABLE feedback_source = CASE WHEN EXISTS (
-    SELECT 1 FROM information_schema.tables WHERE table_catalog = 'src' AND table_name = 'feedback'
-) THEN 'SELECT * FROM src.feedback'
-  ELSE 'SELECT NULL::BIGINT AS id, NULL::BIGINT AS recorded_at_us, NULL::VARCHAR AS sender, NULL::VARCHAR AS text WHERE false' END;
 COPY (
     SELECT id, make_timestamptz(recorded_at_us) AS recorded_at, sender, text
-    FROM query(getvariable('feedback_source')) ORDER BY recorded_at_us, id
+    FROM src.feedback ORDER BY recorded_at_us, id
 ) TO 'feedback.parquet' (FORMAT parquet, COMPRESSION zstd);
 
 COPY (

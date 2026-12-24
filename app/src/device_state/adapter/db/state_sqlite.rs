@@ -59,15 +59,6 @@ impl SQLiteDeviceStateRepository {
     /// Initialize the device-state schema and tag IDs with the supplied connection.
     pub fn new(connection: &Connection) -> Result<Self> {
         connection.execute_batch(SCHEMA)?;
-        let value_type: String = connection.query_row(
-            "SELECT type FROM pragma_table_info('device_state') WHERE name = 'value'",
-            [],
-            |row| row.get(0),
-        )?;
-        anyhow::ensure!(
-            value_type == "TEXT",
-            "Run scripts/migrations/migrate_device_state.py before starting rusty-home"
-        );
         let tag_ids = load_tag_ids(connection)?;
 
         Ok(Self { tag_ids })
@@ -232,18 +223,6 @@ mod tests {
     fn test_file() -> PathBuf {
         let id = NEXT_TEST_FILE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         std::env::temp_dir().join(format!("rusty-home-device-state-sqlite-{}-{id}.db", std::process::id()))
-    }
-
-    #[test]
-    fn refuses_legacy_schema_before_registering_tags() -> anyhow::Result<()> {
-        let db = Connection::open_in_memory()?;
-        db.execute_batch(&super::SCHEMA.replace("value TEXT", "value REAL"))?;
-        assert!(SQLiteDeviceStateRepository::new(&db).is_err());
-        assert_eq!(
-            db.query_row("SELECT count(*) FROM device_state_tag", [], |row| row.get::<_, i64>(0))?,
-            0
-        );
-        Ok(())
     }
 
     #[test]

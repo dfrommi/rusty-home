@@ -32,7 +32,7 @@ pub fn to_metrics(dp: DataPoint<HomeStateValue>) -> Vec<Metric> {
         HomeStateValue::RiskOfMould(_, v) => default_with(v.into()),
         HomeStateValue::Ventilation(_, v) => default_with(v.into()),
         HomeStateValue::EnergySaving(_, v) => default_with(v.into()),
-        HomeStateValue::FanActivity(_, v) => default_with(f64::from(&v)),
+        HomeStateValue::FanActivity(_, v) => default_with(super::fan_speed_metric(v)),
         HomeStateValue::ValveOpening(_, v) => default_with(f64::from(&v)),
         HomeStateValue::HeatingActive(_, v)
         | HomeStateValue::HeatingPermitted(_, v)

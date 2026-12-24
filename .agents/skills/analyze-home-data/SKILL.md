@@ -7,7 +7,7 @@ description: Use for historical analysis of Rusty Home measurements, state chang
 
 ## 1. Prepare one snapshot
 
-Use the user's specified snapshot or export if provided. Otherwise, reuse the gitignored `.home-data/parquet/` export if the backup start in `.home-data/backup-start.utc` covers the request. For new feedback or an unknown or insufficient cutoff, refresh the same directory. Run from the repository root with SSH access to `home` and the DuckDB CLI:
+Use the user's specified snapshot or export if provided. Otherwise, reuse the gitignored `.home-data/parquet/` export if both state datasets have typed value columns and the backup start in `.home-data/backup-start.utc` covers the request. For new feedback, missing typed columns or an unknown or insufficient cutoff, refresh the same directory. Run from the repository root with SSH access to `home` and the DuckDB CLI:
 
 ```bash
 set -e
@@ -43,10 +43,9 @@ ORDER BY dataset, channel, name;
 SQL
 ```
 
-Keep retired series in historical searches. `active` means currently defined, not recently observed. `value_type` is the Rust payload type; it can be unknown for retired series. Verify units and numeric encodings before comparing series.
+Keep retired series in historical searches. `active` means currently defined, not recently observed. `value_type` is the Rust payload type; it can be unknown for retired series. Verify units and payload types before comparing series.
 
-- Read device measurements from `'device_state/**/*.parquet'` (`value`).
-- Read home-state changes from `'home_state/**/*.parquet'`. Inspect `field` and the populated `value_number`, `value_boolean` or `value_string` column. Scalars use `field = 'value'`. Count distinct `id` for whole changes, since object fields share an ID.
+- Read device measurements from `'device_state/**/*.parquet'` and derived changes from `'home_state/**/*.parquet'`. Inspect `field` and the populated `value_number`, `value_boolean` or `value_string` column. Scalars use `field = 'value'`. Read fan speeds and completion times as strings. Count distinct `id` for whole changes, since object fields share an ID.
 - For manual readings or user actions, inspect `energy_reading.parquet` or `user_trigger.parquet` with `DESCRIBE`. `item_availability.parquet` is a snapshot, not an outage history.
 
 Check first and last timestamps, counts and sample values for each selected `(dataset, channel, name, field)` before combining data. Check for overlapping history across datasets before adding counts or totals.

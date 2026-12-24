@@ -11,15 +11,15 @@ SELECT * FROM periods p WHERE NOT EXISTS (
 -- device in the same phase. Tado-only dew point is not the controller input.
 CREATE TEMP TABLE air AS
 WITH values_by_phase AS (
-    SELECT p.run_id, p.kind, d.name, d.channel, d.timestamp AS ts, d.value,
+    SELECT p.run_id, p.kind, d.name, d.channel, d.timestamp AS ts, d.value_number,
         CASE WHEN ts < p.started THEN 'baseline'
              WHEN ts BETWEEN greatest(p.started,p.stopped - INTERVAL 15 MINUTE) AND p.stopped THEN 'late'
              WHEN ts > p.stopped + INTERVAL 15 MINUTE THEN 'after' END AS phase
     FROM screened_periods p JOIN 'device_state/**/*.parquet' d
       ON d.timestamp BETWEEN p.started - INTERVAL 30 MINUTE AND p.stopped + INTERVAL 45 MINUTE
-    WHERE d.channel IN ('temperature','relative_humidity') AND d.name IN ('bedroom_outer_wall','bedroom_tado')
+    WHERE d.field = 'value' AND d.channel IN ('temperature','relative_humidity') AND d.name IN ('bedroom_outer_wall','bedroom_tado')
 ), paired AS (
-    SELECT run_id, kind, name, phase, t.ts, t.value AS temp, h.value AS rh,
+    SELECT run_id, kind, name, phase, t.ts, t.value_number AS temp, h.value_number AS rh,
            abs(epoch(t.ts-h.ts)) AS skew
     FROM values_by_phase t JOIN values_by_phase h USING (run_id,kind,name,phase)
     WHERE t.channel='temperature' AND h.channel='relative_humidity' AND skew <= 60

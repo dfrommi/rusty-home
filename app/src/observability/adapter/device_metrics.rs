@@ -26,7 +26,7 @@ fn metric_value(value: &DeviceStateValue) -> f64 {
     match value {
         DeviceStateValue::AllergenIndex(_, v) => v.into(),
         DeviceStateValue::CurrentPowerUsage(_, v) => v.into(),
-        DeviceStateValue::FanActivity(_, v) => v.into(),
+        DeviceStateValue::FanActivity(_, speed) => super::fan_speed_metric(*speed),
         DeviceStateValue::EffectiveValveOpening(_, v) => v.into(),
         DeviceStateValue::ValveOpeningLimit(_, v) => v.into(),
         DeviceStateValue::LightLevel(_, v) => v.into(),
@@ -119,7 +119,24 @@ fn friendly_name(state: &DeviceStateId) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{core::unit::HeatingUnit, device_state::TotalRadiatorConsumption, t};
+    use crate::{
+        core::unit::{FanSpeed, HeatingUnit},
+        device_state::TotalRadiatorConsumption,
+        t,
+    };
+
+    #[test]
+    fn fan_activity_keeps_metric_codes() {
+        let fan = crate::device_state::FanActivity::BedroomDehumidifier;
+        for (speed, code) in [
+            (FanSpeed::Off, 0.0),
+            (FanSpeed::Low, 2.0),
+            (FanSpeed::Medium, 3.0),
+            (FanSpeed::High, 4.0),
+        ] {
+            assert_eq!(metric_value(&DeviceStateValue::FanActivity(fan, speed)), code);
+        }
+    }
 
     #[test]
     fn radiator_exports_raw_and_scaled_readings_with_the_same_labels() {

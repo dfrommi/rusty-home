@@ -1,9 +1,9 @@
 -- Run with DuckDB from the Parquet export directory. Device changes only.
 SET TimeZone = 'Europe/Berlin';
 CREATE TEMP TABLE readings AS
-SELECT id, timestamp AS ts, name, value
+SELECT id, timestamp AS ts, name, value_number, value_boolean, value_string
 FROM 'device_state/**/*.parquet'
-WHERE timestamp >= TIMESTAMPTZ '2026-09-01 00:00:00+02'
+WHERE field = 'value' AND timestamp >= TIMESTAMPTZ '2026-09-01 00:00:00+02'
   AND timestamp < TIMESTAMPTZ '2026-12-21 17:00:00+01'
   AND ((channel = 'temperature' AND name IN ('bedroom_outer_wall','bedroom_tado','bedroom'))
     OR (channel = 'opened' AND name = 'bedroom_window')
@@ -13,7 +13,7 @@ QUALIFY row_number() OVER (PARTITION BY name, timestamp ORDER BY id DESC) = 1;
 -- Keep speed changes inside one run. Require a recorded off before and after.
 CREATE TEMP TABLE fan AS
 WITH edges AS (
-    SELECT ts, value <> 0 AS running
+    SELECT ts, value_string <> 'Off' AS running
     FROM readings WHERE name = 'bedroom_dehumidifier'
     QUALIFY running IS DISTINCT FROM lag(running) OVER (ORDER BY ts)
 )
@@ -37,8 +37,8 @@ WITH candidates AS (
 SELECT c.* FROM candidates c
 ASOF JOIN (SELECT * FROM readings WHERE name = 'bedroom_window') w
     ON c.started - INTERVAL 30 MINUTE >= w.ts
-WHERE w.value = 0 AND w.ts >= c.started - INTERVAL 1 DAY
-  AND NOT EXISTS (SELECT 1 FROM readings r WHERE r.name = 'bedroom_window' AND r.value <> 0
+WHERE NOT w.value_boolean AND w.ts >= c.started - INTERVAL 1 DAY
+  AND NOT EXISTS (SELECT 1 FROM readings r WHERE r.name = 'bedroom_window' AND r.value_boolean
       AND r.ts BETWEEN c.started - INTERVAL 30 MINUTE AND c.stopped + INTERVAL 45 MINUTE)
   AND NOT EXISTS (SELECT 1 FROM fan f WHERE f.running AND (kind = 'off' OR f.ts <> c.started)
       AND f.ts <= c.stopped + INTERVAL 45 MINUTE
@@ -50,9 +50,9 @@ WITH samples AS (
     SELECT run_id, kind, name,
         max(ts) FILTER (ts < started) AS before_ts,
         max(ts) FILTER (ts BETWEEN started AND stopped) AS late_ts,
-        arg_max(value,ts) FILTER (ts < started) AS baseline,
-        arg_max(value,ts) FILTER (ts >= greatest(started, stopped - INTERVAL 15 MINUTE) AND ts <= stopped) AS late,
-        arg_max(value,ts) FILTER (ts > stopped + INTERVAL 15 MINUTE) AS recovery
+        arg_max(value_number,ts) FILTER (ts < started) AS baseline,
+        arg_max(value_number,ts) FILTER (ts >= greatest(started, stopped - INTERVAL 15 MINUTE) AND ts <= stopped) AS late,
+        arg_max(value_number,ts) FILTER (ts > stopped + INTERVAL 15 MINUTE) AS recovery
     FROM periods JOIN readings ON ts BETWEEN started - INTERVAL 30 MINUTE AND stopped + INTERVAL 45 MINUTE
     WHERE name IN ('bedroom_outer_wall','bedroom_tado','bedroom')
     GROUP BY ALL

@@ -13,7 +13,7 @@
 
 Each successful POST appends a row to SQLite `feedback` and returns `204 No Content`. Retrying can create duplicates. `recorded_at_us` is the server receipt time in Unix microseconds. These notes do not trigger automation.
 
-`scripts/export_sqlite_to_parquet.sh` writes `feedback.parquet` with `id`, `recorded_at` (`TIMESTAMPTZ`), `sender` and `text`. Snapshots without a feedback table produce an empty file with the same schema.
+`scripts/export_sqlite_to_parquet.sh` writes `feedback.parquet` with `id`, `recorded_at` (`TIMESTAMPTZ`), `sender` and `text`.
 
 During analysis, interpret relative times such as “10 minutes ago” against `recorded_at`. Treat the inferred time as approximate when comparing feedback with sensor history.
 

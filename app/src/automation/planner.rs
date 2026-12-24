@@ -5,7 +5,7 @@ use tracing::Instrument;
 
 use crate::automation::{HomeAction, RuleEvaluationContext, RuleResult, context::ActionHistory};
 use crate::command::{Command, CommandClient, CommandExecutionResult, CommandTarget};
-use crate::core::{id::ExternalId, time::DateTime};
+use crate::core::id::ExternalId;
 use crate::home_state::StateSnapshot;
 use crate::trigger::{TriggerClient, UserTriggerId};
 
@@ -63,7 +63,8 @@ pub async fn plan_for_home(
         }
     }
 
-    update_triggers(trigger_client, snapshot.timestamp(), &active_trigger_ids)
+    trigger_client
+        .update_active_triggers(snapshot.timestamp(), &active_trigger_ids)
         .inspect_err(|error| TraceContext::current().set_error(error.to_string()))?;
     tracing::info!("Planning done");
     Ok(())
@@ -154,14 +155,6 @@ pub fn decide(
         }));
     }
     Ok(None)
-}
-
-fn update_triggers(client: &TriggerClient, snapshot_time: DateTime, active: &[UserTriggerId]) -> Result<()> {
-    if !active.is_empty() {
-        client.set_triggers_active_from_if_unset(active)?;
-    }
-    client.disable_triggers_before_except(snapshot_time, active)?;
-    Ok(())
 }
 
 #[cfg(test)]

@@ -16,6 +16,7 @@ struct TriggerRow {
     active_until_us: Option<i64>,
 }
 
+#[derive(Clone)]
 pub struct SQLiteTriggerRepository;
 
 impl SQLiteTriggerRepository {

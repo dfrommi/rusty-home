@@ -7,6 +7,7 @@ use crate::{
     core::{
         domain::Radiator,
         range::Range,
+        time::DateTime,
         timeseries::{DataFrame, DataPoint},
         unit::{DegreeCelsius, Percent},
     },

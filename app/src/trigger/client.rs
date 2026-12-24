@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 use anyhow::Context as _;
 use infrastructure::{EventEmitter, SQLiteDatabase, TraceContext};
@@ -12,14 +12,15 @@ use crate::{
     },
 };
 
-pub struct TriggerService {
+#[derive(Clone)]
+pub struct TriggerClient {
     sqlite_repo: SQLiteTriggerRepository,
     sqlite_db: SQLiteDatabase,
-    event_tx: EventEmitter<TriggerEvent>,
+    event_tx: Arc<EventEmitter<TriggerEvent>>,
 }
 
-impl TriggerService {
-    pub fn new(
+impl TriggerClient {
+    pub(super) fn new(
         sqlite_repo: SQLiteTriggerRepository,
         sqlite_db: SQLiteDatabase,
         event_tx: EventEmitter<TriggerEvent>,
@@ -27,7 +28,7 @@ impl TriggerService {
         Self {
             sqlite_repo,
             sqlite_db,
-            event_tx,
+            event_tx: Arc::new(event_tx),
         }
     }
 
@@ -74,29 +75,18 @@ impl TriggerService {
 
         Ok(execution)
     }
-    pub fn disable_triggers_before_except(
-        &self,
-        before: DateTime,
-        excluded_ids: &[UserTriggerId],
-    ) -> anyhow::Result<u64> {
-        let mut connection = self.sqlite_db.for_writing()?;
-        let transaction = connection.transaction()?;
-        let count = self
-            .sqlite_repo
-            .disable_before_except(&transaction, before, excluded_ids)?;
-        transaction.commit()?;
-        Ok(count)
-    }
 
-    pub fn set_triggers_active_from_if_unset(&self, trigger_ids: &[UserTriggerId]) -> anyhow::Result<u64> {
+    pub fn update_active_triggers(&self, snapshot_time: DateTime, active: &[UserTriggerId]) -> anyhow::Result<()> {
         let from = t!(now);
         let mut connection = self.sqlite_db.for_writing()?;
         let transaction = connection.transaction()?;
-        let count = self
-            .sqlite_repo
-            .set_active_from_if_unset(&transaction, trigger_ids, from)?;
+        if !active.is_empty() {
+            self.sqlite_repo.set_active_from_if_unset(&transaction, active, from)?;
+        }
+        self.sqlite_repo
+            .disable_before_except(&transaction, snapshot_time, active)?;
         transaction.commit()?;
-        Ok(count)
+        Ok(())
     }
 }
 
@@ -135,7 +125,7 @@ mod tests {
         let db = SQLiteDatabase::open(&file.0)?;
         let (tx, mut events) = infrastructure::event_channel(8, "test");
         let module = TriggerModule::new(db.clone(), tx)?;
-        let service = &module.service;
+        let client = module.client();
         let now = DateTime::from_static_iso("2026-03-10T12:00:00.123456Z");
         let start = now + t!(1 minutes);
         let stop = now + t!(2 minutes);
@@ -148,33 +138,25 @@ mod tests {
             params![serde_json::to_string(&trigger)?, (now - t!(1 hours)).unix_micros()],
         )?;
 
-        now.eval_timeshifted(async { service.add_trigger(trigger) }).await?;
+        now.eval_timeshifted(async { client.add_trigger(trigger) }).await?;
         let event = tokio::time::timeout(std::time::Duration::from_secs(1), events.recv()).await?;
         assert!(matches!(event, Some(TriggerEvent::TriggerAdded)));
-        let latest = now.eval_timeshifted(async { service.get_latest_triggers() }).await?;
+        let latest = now.eval_timeshifted(async { client.get_latest_triggers() }).await?;
         assert_eq!(latest.len(), 1);
         let id = latest[0].id.clone();
         assert_eq!(id.value(), 501);
         assert_eq!(latest[0].timestamp, now);
 
-        assert_eq!(
-            start
-                .eval_timeshifted(async { service.set_triggers_active_from_if_unset(std::slice::from_ref(&id)) })
-                .await?,
-            1
-        );
-        assert_eq!(
-            stop.eval_timeshifted(async { service.set_triggers_active_from_if_unset(std::slice::from_ref(&id)) })
-                .await?,
-            0
-        );
-        assert_eq!(service.disable_triggers_before_except(stop, std::slice::from_ref(&id))?, 1);
-        assert_eq!(service.disable_triggers_before_except(stop, &[])?, 1);
-        assert_eq!(service.disable_triggers_before_except(stop + t!(1 minutes), &[])?, 0);
+        for at in [start, stop] {
+            at.eval_timeshifted(async { client.update_active_triggers(at, std::slice::from_ref(&id)) })
+                .await?;
+        }
+        client.update_active_triggers(stop, &[])?;
+        client.update_active_triggers(stop + t!(1 minutes), &[])?;
 
         let target = UserTriggerTarget::DevicePower(OnOffDevice::InfraredHeater);
         let latest = stop
-            .eval_timeshifted(async { service.get_latest_trigger(&target) })
+            .eval_timeshifted(async { client.get_latest_trigger(&target) })
             .await?
             .ok_or_else(|| anyhow::anyhow!("Missing latest trigger at stop time"))?;
         assert_eq!(latest.id, id);
@@ -189,6 +171,32 @@ mod tests {
         assert_eq!(rows, vec![(500, true, false), (501, false, false)]);
         Ok(())
     }
+
+    #[tokio::test]
+    async fn failed_expiry_rolls_back_execution_start() -> anyhow::Result<()> {
+        let file = TestFile::new()?;
+        let db = SQLiteDatabase::open(&file.0)?;
+        let (tx, _events) = infrastructure::event_channel(8, "test");
+        let client = TriggerModule::new(db.clone(), tx)?.client();
+        for on in [true, false] {
+            client.add_trigger(UserTrigger::DevicePower {
+                device: OnOffDevice::InfraredHeater,
+                on,
+            })?;
+        }
+        let latest = client.get_latest_triggers()?.remove(0);
+        db.for_writing()?.execute_batch(
+            "CREATE TRIGGER reject_expiry BEFORE UPDATE OF active_until_us ON user_trigger
+             BEGIN SELECT RAISE(ABORT, 'reject expiry'); END;",
+        )?;
+        let err = client
+            .update_active_triggers(latest.timestamp + t!(1 minutes), &[latest.id])
+            .unwrap_err();
+        assert!(err.to_string().contains("reject expiry"));
+        assert_eq!(client.get_latest_triggers()?[0].active_from, None);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn latest_trigger_is_targeted_all_time_and_as_of_the_requested_time() -> anyhow::Result<()> {
         let file = TestFile::new()?;
@@ -277,7 +285,7 @@ mod tests {
         let db = SQLiteDatabase::open(&file.0)?;
         let (tx, mut events) = infrastructure::event_channel(8, "test");
         let module = TriggerModule::new(db.clone(), tx)?;
-        let service = &module.service;
+        let client = module.client();
         let trigger = UserTrigger::DevicePower {
             device: OnOffDevice::InfraredHeater,
             on: true,
@@ -286,8 +294,8 @@ mod tests {
             "CREATE TRIGGER reject_insert BEFORE INSERT ON user_trigger BEGIN SELECT RAISE(ABORT, 'test'); END;",
         )?;
 
-        assert!(service.add_trigger(trigger.clone()).is_err());
-        assert!(service.get_latest_triggers()?.is_empty());
+        assert!(client.add_trigger(trigger.clone()).is_err());
+        assert!(client.get_latest_triggers()?.is_empty());
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(10), events.recv())
                 .await
@@ -295,9 +303,9 @@ mod tests {
         );
 
         db.for_writing()?.execute_batch("DROP TRIGGER reject_insert;")?;
-        service.add_trigger(trigger)?;
+        client.add_trigger(trigger)?;
         assert!(matches!(events.recv().await, Some(TriggerEvent::TriggerAdded)));
-        assert_eq!(service.get_latest_triggers()?.len(), 1);
+        assert_eq!(client.get_latest_triggers()?.len(), 1);
         Ok(())
     }
 
@@ -307,7 +315,7 @@ mod tests {
         let db = SQLiteDatabase::open(&file.0)?;
         let (tx, _events) = infrastructure::event_channel(8, "test");
         let module = TriggerModule::new(db.clone(), tx)?;
-        let service = &module.service;
+        let client = module.client();
         let now = DateTime::from_static_iso("2026-03-10T12:00:00Z");
         let start = now - t!(30 minutes);
         let expired = now - t!(10 minutes);
@@ -330,7 +338,7 @@ mod tests {
             }
         }
         now.eval_timeshifted(async {
-            let latest = service.get_latest_triggers()?;
+            let latest = client.get_latest_triggers()?;
             assert_eq!(latest.len(), 1);
             assert_eq!(latest[0].id.value(), 4);
             assert_eq!(latest[0].active_until, Some(start - t!(1 minutes)));

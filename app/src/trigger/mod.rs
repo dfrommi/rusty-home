@@ -1,14 +1,10 @@
 mod adapter;
+mod client;
 mod domain;
-mod service;
 
-use std::sync::Arc;
+pub use client::TriggerClient;
 
-use crate::{
-    core::time::DateTime,
-    t,
-    trigger::{adapter::db_sqlite::SQLiteTriggerRepository, service::TriggerService},
-};
+use crate::{core::time::DateTime, t, trigger::adapter::db_sqlite::SQLiteTriggerRepository};
 pub use domain::*;
 use infrastructure::{EventEmitter, SQLiteDatabase};
 
@@ -54,38 +50,7 @@ impl UserTriggerExecution {
 }
 
 pub struct TriggerModule {
-    service: Arc<TriggerService>,
-}
-
-#[derive(Clone)]
-pub struct TriggerClient {
-    service: Arc<TriggerService>,
-}
-
-impl TriggerClient {
-    pub fn add_trigger(&self, trigger: UserTrigger) -> anyhow::Result<()> {
-        self.service.add_trigger(trigger)
-    }
-
-    pub fn get_latest_triggers(&self) -> anyhow::Result<Vec<UserTriggerExecution>> {
-        self.service.get_latest_triggers()
-    }
-
-    pub fn get_latest_trigger(&self, target: &UserTriggerTarget) -> anyhow::Result<Option<UserTriggerExecution>> {
-        self.service.get_latest_trigger(target)
-    }
-
-    pub fn disable_triggers_before_except(
-        &self,
-        before: DateTime,
-        excluded_ids: &[UserTriggerId],
-    ) -> anyhow::Result<u64> {
-        self.service.disable_triggers_before_except(before, excluded_ids)
-    }
-
-    pub fn set_triggers_active_from_if_unset(&self, trigger_ids: &[UserTriggerId]) -> anyhow::Result<u64> {
-        self.service.set_triggers_active_from_if_unset(trigger_ids)
-    }
+    client: TriggerClient,
 }
 
 impl TriggerModule {
@@ -94,13 +59,12 @@ impl TriggerModule {
             let connection = sqlite_db.for_writing()?;
             SQLiteTriggerRepository::new(&connection)?
         };
-        let service = Arc::new(TriggerService::new(sqlite_repo, sqlite_db, events));
-        Ok(Self { service })
+        Ok(Self {
+            client: TriggerClient::new(sqlite_repo, sqlite_db, events),
+        })
     }
 
     pub fn client(&self) -> TriggerClient {
-        TriggerClient {
-            service: self.service.clone(),
-        }
+        self.client.clone()
     }
 }

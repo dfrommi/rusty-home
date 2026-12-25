@@ -28,9 +28,15 @@ SQLite stores each measurement as a JSON `TEXT` [payload](macros.md#state-payloa
 
 Device mappings and domain translation live under `app/src/device_state/adapter/`. See `app/src/device_state/mod.rs` for wiring and `app/src/client/` for shared protocol definitions. Inspect both the channel and the payload before changing a mapping. Confirm physical IDs, payload fields, units, and timestamp provenance with the user rather than inferring them from another device.
 
+### Hue bridge
+
+`app/src/client/hue/` opens the Hue v2 event stream before reading a single light snapshot. It repeats that sequence after disconnection. There is no periodic state fetch. The adapter maps explicit `on.on` values for Hue Go to the living-room notification light. Partial updates without power leave it unchanged. Only live updates supply button presses: a snapshot of the last press would replay old interactions.
+
+Configure `[hue]` with `url` (HTTPS) and `key` (the application key returned as `username` by `POST /api` after pressing the link button). The local bridge presents a certificate with its bridge ID rather than an IP address. Only the Hue client skips certificate verification. HTTPS encrypts traffic but does not authenticate the bridge, so use it only on a trusted network. Recheck resource IDs if replacing the bridge.
+
 ### Bedframe Off
 
-`app/src/device_state/adapter/hue.rs` records the receipt time of each Home Assistant `hue_event` for `dimmer_bett_button`, subtype 4, on initial press, repeat or long press. `LastButtonPress::BedframeOff` records an interaction, not the light state. A held button can produce several observations. Silence does not indicate unavailability.
+`app/src/device_state/adapter/hue.rs` records the receipt time of each Hue `Dimmer Bett` button 4 update on initial press, repeat or long press. `LastButtonPress::BedframeOff` records an interaction, not the light state. A held button can produce several observations. Silence does not indicate unavailability.
 
 During the sleep start window, an Off press after the TV switched off bypasses the 30-minute wait in `app/src/home_state/items/resident.rs`. Later On or Dim presses no longer cancel this evidence. Before the change, only the latest bedframe trigger counted. For older nights, check `user_trigger` for intervening buttons if the Off time alone does not explain the recorded sleep state.
 

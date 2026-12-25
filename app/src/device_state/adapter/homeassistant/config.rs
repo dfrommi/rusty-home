@@ -72,7 +72,6 @@ pub fn default_ha_state_config() -> Vec<(&'static str, HaChannel)> {
             "binary_sensor.bosch_washer_connection",
             HaChannel::Powered(PowerAvailable::WashingMachine),
         ),
-        ("light.hue_go", HaChannel::Powered(PowerAvailable::LivingRoomNotificationLight)),
         //
         // PRESENCE
         //

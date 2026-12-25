@@ -129,27 +129,8 @@ impl HomeAssistantClient {
             .context("Error subscribing to Home Assistant MQTT topic")
     }
 
-    pub async fn subscribe_hue_events(&self) -> anyhow::Result<HueEvents> {
-        Ok(HueEvents(self.subscribe_events().await?))
-    }
-
     pub async fn subscribe_state_changes(&self) -> anyhow::Result<StateChanges> {
         Ok(StateChanges(self.subscribe_events().await?))
-    }
-}
-
-pub struct HueEvents(MqttSubscription);
-
-impl HueEvents {
-    pub async fn recv(&mut self) -> Option<HueEvent> {
-        loop {
-            let msg = self.0.recv().await?;
-            match parse_hue_event(&msg.payload) {
-                Ok(Some(event)) => return Some(event),
-                Ok(None) => continue,
-                Err(e) => tracing::error!("Error parsing Home Assistant remote payload: {:?}", e),
-            }
-        }
     }
 }
 
@@ -193,31 +174,6 @@ enum HaEvent {
     Unknown(#[allow(dead_code)] serde_json::Value),
 }
 
-#[derive(Debug, Deserialize)]
-pub struct HueEvent {
-    #[serde(rename = "id")]
-    pub device_id: String,
-    #[serde(rename = "type")]
-    pub event_type: String,
-    pub subtype: u8,
-}
-
-fn parse_hue_event(payload: &str) -> anyhow::Result<Option<HueEvent>> {
-    #[derive(Deserialize)]
-    struct Payload {
-        event_type: String,
-        event_data: serde_json::Value,
-    }
-
-    let payload: Payload = serde_json::from_str(payload)?;
-
-    if payload.event_type != "hue_event" {
-        return Ok(None);
-    }
-
-    Ok(Some(serde_json::from_value(payload.event_data)?))
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -245,35 +201,6 @@ mod tests {
     #[test]
     fn malformed_ha_event_payload_is_an_error() {
         assert!(parse_ha_event_payload("not json").is_err());
-    }
-
-    #[test]
-    fn parses_hue_event() {
-        let event = parse_hue_event(
-            r#"{"event_type":"hue_event","event_data":{"id":"dimmer_bett_button","type":"initial_press","subtype":4}}"#,
-        )
-        .unwrap();
-
-        let event = event.unwrap();
-        assert_eq!(event.device_id, "dimmer_bett_button");
-        assert_eq!(event.event_type, "initial_press");
-        assert_eq!(event.subtype, 4);
-    }
-
-    #[test]
-    fn ignores_non_hue_events() {
-        assert!(
-            parse_hue_event(r#"{"event_type":"state_changed","event_data":{}}"#)
-                .unwrap()
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn malformed_hue_data_is_only_an_error_for_hue_consumers() {
-        let payload = r#"{"event_type":"hue_event","event_data":{}}"#;
-        assert!(parse_hue_event(payload).is_err());
-        assert!(parse_ha_event_payload(payload).unwrap().is_none());
     }
 
     #[tokio::test]
@@ -317,13 +244,13 @@ mod tests {
     async fn home_assistant_service_error_is_returned() {
         let mut server = mockito::Server::new_async().await;
         let mock = server
-            .mock("POST", "/api/services/light/turn_on")
+            .mock("POST", "/api/services/switch/turn_on")
             .with_status(500)
             .expect(1)
             .create_async()
             .await;
         let client = test_client(server.url()).await;
-        assert!(client.set_power("light", "light.hue_go", true).await.is_err());
+        assert!(client.set_power("switch", "switch.test", true).await.is_err());
         mock.assert_async().await;
     }
 }

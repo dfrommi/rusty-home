@@ -20,6 +20,7 @@ impl CommandModule {
         z2m: Z2mClient,
         lgtv: LgTvClient,
         ha_client: HomeAssistantClient,
+        hue: crate::client::HueClient,
         nuki: &crate::settings::NukiSettings,
         thermostat: ThermostatClient,
     ) -> anyhow::Result<Self> {
@@ -36,6 +37,7 @@ impl CommandModule {
             lgtv_executor,
             nuki_executor,
             ha_executor,
+            hue,
             thermostat_executor,
         );
         Ok(Self {

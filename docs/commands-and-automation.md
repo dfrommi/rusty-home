@@ -8,6 +8,8 @@ Command-specific structs and target types live in `app/src/command/domain/`. The
 
 `CommandClient` owns execution checks. `CommandDispatcher` in `app/src/command/adapter/mod.rs` exhaustively matches commands and selects exactly one backend capability and physical target ID. There is no backend probing or fallback interface. Keep routing exhaustive so missing routes are compiler errors.
 
+Living-room light notifications switch Hue Go directly through the [Hue bridge](device-state.md#hue-bridge). The signal does not change color or brightness. Both HTTP failures and Hue response errors fail the command.
+
 Confirm protocols and physical IDs; adapter state mappings are not evidence of a command route. Heating translation has device-specific constraints: read [heating control](heating-control.md) before changing it.
 
 ## State classification and execution guards

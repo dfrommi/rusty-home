@@ -11,6 +11,7 @@ pub struct Settings {
     pub http_server: HttpServerConfig,
     pub monitoring: MonitoringConfig,
     pub homebridge: crate::frontends::homekit::Homekit,
+    pub hue: HueSettings,
     pub homeassistant: HomeAssistantSettings,
     pub z2m: Zigbee2MqttSettings,
     pub tasmota: TasmotaSettings,
@@ -32,6 +33,12 @@ impl Settings {
         settings.device_availability.validate().map_err(ConfigError::Message)?;
         Ok(settings)
     }
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct HueSettings {
+    pub url: String,
+    pub key: String,
 }
 
 #[derive(Debug, Deserialize, Clone)]

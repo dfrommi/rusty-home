@@ -27,6 +27,7 @@ pub struct CommandDispatcher {
     lgtv: LgTvCommandExecutor,
     nuki: NukiCommandExecutor,
     homeassistant: HomeAssistantCommandExecutor,
+    hue: crate::client::HueClient,
     thermostat: ThermostatCommandExecutor,
 }
 
@@ -37,6 +38,7 @@ impl CommandDispatcher {
         lgtv: LgTvCommandExecutor,
         nuki: NukiCommandExecutor,
         homeassistant: HomeAssistantCommandExecutor,
+        hue: crate::client::HueClient,
         thermostat: ThermostatCommandExecutor,
     ) -> Self {
         Self {
@@ -45,6 +47,7 @@ impl CommandDispatcher {
             lgtv,
             nuki,
             homeassistant,
+            hue,
             thermostat,
         }
     }
@@ -98,10 +101,15 @@ impl CommandDispatcher {
                     .show_push_notification(*recipient, *notification)
                     .await
             }
-            Command::SetLightNotification(SetLightNotification { device, signal, on }) => {
-                self.homeassistant
-                    .set_light_notification(notification_light_entity(*device), *signal, *on)
-                    .await
+            Command::SetLightNotification(SetLightNotification {
+                device: NotificationLight::LivingRoom,
+                on,
+                ..
+            }) => {
+                let id = "6ea78f0d-1ecf-4b15-aba6-e595e1611861";
+                self.hue.set_light_power(id, *on).await?;
+                metrics::record_command_execution(metrics::CommandTargetSystem::Hue, id);
+                Ok(())
             }
             Command::SetEnergySaving(SetEnergySaving {
                 device: EnergySavingDevice::LivingRoomTv,
@@ -138,12 +146,6 @@ fn push_recipient(recipient: PushRecipient) -> &'static str {
     }
 }
 
-fn notification_light_entity(device: NotificationLight) -> &'static str {
-    match device {
-        NotificationLight::LivingRoom => "light.hue_go",
-    }
-}
-
 mod metrics {
     use crate::observability::system_metric_increment;
 
@@ -155,6 +157,8 @@ mod metrics {
         Z2M,
         #[display("NUKI")]
         Nuki,
+        #[display("HUE")]
+        Hue,
         #[display("HA")]
         HomeAssistant,
         #[allow(clippy::upper_case_acronyms)]

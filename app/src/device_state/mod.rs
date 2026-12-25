@@ -62,6 +62,7 @@ impl DeviceStateModule {
         z2m: &Z2mClient,
         lgtv: &LgTvClient,
         ha_client: HomeAssistantClient,
+        hue: &crate::client::HueClient,
         energy_reading_rx: EventListener<DataPoint<EnergyReading>>,
         tado: &crate::settings::TadoSettings,
         availability_config: DeviceAvailabilityConfig,
@@ -74,7 +75,7 @@ impl DeviceStateModule {
         let tasmota_ds = TasmotaIncomingDataSource::new(tasmota).await?;
         let z2m_ds = Z2mIncomingDataSource::new(z2m).await?;
         let thermostat_ds = ThermostatIncomingDataSource::new(thermostat_reports, thermostat_device_ids);
-        let hue_ds = adapter::hue::HueIncomingDataSource(ha_client.subscribe_hue_events().await?);
+        let hue_ds = adapter::hue::HueIncomingDataSource(hue.subscribe());
         let ha_ds = HomeAssistantIncomingDataSource::new(ha_client).await?;
         let lgtv_ds = LgtvIncomingDataSource::new(lgtv).await?;
         let energy_meter_ds = EnergyMeterIncomingDataSource::new(energy_reading_rx);

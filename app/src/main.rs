@@ -52,6 +52,7 @@ pub async fn main() -> anyhow::Result<()> {
     let tasmota = client::TasmotaClient::new(mqtt, &settings.tasmota.event_topic);
     let z2m = client::Z2mClient::new(mqtt, &settings.z2m.event_topic);
     let lgtv = client::LgTvClient::new(mqtt, &settings.lgtv.base_topic);
+    let hue = client::HueClient::new(&settings.hue)?;
     let ha = client::HomeAssistantClient::new(mqtt, &settings.homeassistant)?;
 
     let (thermostat_module, thermostat_device_ids) =
@@ -63,6 +64,7 @@ pub async fn main() -> anyhow::Result<()> {
         &z2m,
         &lgtv,
         ha.clone(),
+        &hue,
         energy_rx,
         &settings.tado,
         settings.device_availability.clone(),
@@ -100,6 +102,7 @@ pub async fn main() -> anyhow::Result<()> {
         z2m.clone(),
         lgtv,
         ha.clone(),
+        hue,
         &settings.nuki,
         thermostat_client,
     )?;

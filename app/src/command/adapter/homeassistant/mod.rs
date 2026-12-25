@@ -1,6 +1,6 @@
 use super::metrics::*;
 use crate::client::homeassistant::{HomeAssistantClient, notification, progress_notification};
-use crate::command::{LightSignal, PushNotification, PushNotifyTarget, PushRecipient, WashingMachineState};
+use crate::command::{PushNotification, PushNotifyTarget, PushRecipient, WashingMachineState};
 use crate::core::unit::FanSpeed;
 
 const PUSH_TAG_WINDOW_OPENED: &str = "window_opened";
@@ -45,12 +45,6 @@ impl HomeAssistantCommandExecutor {
 
     pub async fn set_power(&self, id: &str, power_on: bool) -> anyhow::Result<()> {
         self.client.set_power("switch", id, power_on).await?;
-        record_executed(id);
-        Ok(())
-    }
-
-    pub async fn set_light_notification(&self, id: &str, _signal: LightSignal, on: bool) -> anyhow::Result<()> {
-        self.client.set_power("light", id, on).await?;
         record_executed(id);
         Ok(())
     }
@@ -159,46 +153,5 @@ mod tests {
         assert_eq!(payload["data"]["when"], json!((now + Duration::minutes(2)).unix_seconds()));
         assert_eq!(payload["data"]["progress"], json!(83));
         assert_eq!(payload["data"]["progress_max"], json!(100));
-    }
-
-    #[tokio::test]
-    async fn sends_indicator_show_and_dismiss_to_provided_light() {
-        let mut server = mockito::Server::new_async().await;
-        let on = server
-            .mock("POST", "/api/services/light/turn_on")
-            .match_body(mockito::Matcher::Json(json!({"entity_id": ["light.hue_go"]})))
-            .with_status(200)
-            .expect(1)
-            .create_async()
-            .await;
-        let off = server
-            .mock("POST", "/api/services/light/turn_off")
-            .match_body(mockito::Matcher::Json(json!({"entity_id": ["light.hue_go"]})))
-            .with_status(200)
-            .expect(1)
-            .create_async()
-            .await;
-        let executor = HomeAssistantCommandExecutor::new(
-            HomeAssistantClient::new(
-                &infrastructure::Mqtt::new("ha-test").await,
-                &crate::settings::HomeAssistantSettings {
-                    topic_event: "events".into(),
-                    url: server.url(),
-                    token: "token".into(),
-                },
-            )
-            .unwrap(),
-        );
-        executor
-            .set_light_notification("light.hue_go", LightSignal::WindowOpened, true)
-            .await
-            .unwrap();
-        executor
-            .set_light_notification("light.hue_go", LightSignal::WindowOpened, false)
-            .await
-            .unwrap();
-
-        on.assert_async().await;
-        off.assert_async().await;
     }
 }

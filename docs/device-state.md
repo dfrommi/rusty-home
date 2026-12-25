@@ -28,6 +28,14 @@ SQLite stores each measurement as a JSON `TEXT` [payload](macros.md#state-payloa
 
 Device mappings and domain translation live under `app/src/device_state/adapter/`. See `app/src/device_state/mod.rs` for wiring and `app/src/client/` for shared protocol definitions. Inspect both the channel and the payload before changing a mapping. Confirm physical IDs, payload fields, units, and timestamp provenance with the user rather than inferring them from another device.
 
+### Bedframe Off
+
+`app/src/device_state/adapter/hue.rs` records the receipt time of each Home Assistant `hue_event` for `dimmer_bett_button`, subtype 4, on initial press, repeat or long press. `LastButtonPress::BedframeOff` records an interaction, not the light state. A held button can produce several observations. Silence does not indicate unavailability.
+
+During the sleep start window, an Off press after the TV switched off bypasses the 30-minute wait in `app/src/home_state/items/resident.rs`. Later On or Dim presses no longer cancel this evidence. Before the change, only the latest bedframe trigger counted. For older nights, check `user_trigger` for intervening buttons if the Off time alone does not explain the recorded sleep state.
+
+At cutover, stop the old application, back up SQLite, then run `sqlite3 -bail rusty-home.sqlite < scripts/backfill_bedframe_off.sql` before starting the new version. The script copies `SingleOff` and `HoldOff` creation times without changing triggers or recorded home state. It is safe to repeat. Refresh the Parquet export from an updated snapshot. Query `device_state` with channel `last_button_press` and name `bedframe_off`; `timestamp` is the observation time and `value_string` contains the RFC 3339 value.
+
 ### Bosch washer power
 
 `PowerAvailable::WashingMachine` uses `binary_sensor.bosch_washer_connection` as a power proxy. The resident reports that switching off disconnects this washer. In both cycles on 22 December 2026, Home Assistant recorded connection `off` after completion. The power sensor changed from `on` to `unavailable` about five minutes later, without reporting `off`. An unavailable sensor does not replace the last measurement. A network interruption can still look like switch-off. See the [washer investigation](../analysis/washer-notification/investigation.md).

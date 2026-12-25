@@ -13,6 +13,7 @@ mod energy_saving;
 mod fan_activity;
 mod heating_set_point;
 mod is_running;
+mod last_button_press;
 mod light_level;
 mod opened;
 mod particulate_matter;
@@ -34,6 +35,7 @@ pub use energy_saving::EnergySaving;
 pub use fan_activity::FanActivity;
 pub use heating_set_point::HeatingSetPoint;
 pub use is_running::IsRunning;
+pub use last_button_press::LastButtonPress;
 pub use light_level::LightLevel;
 pub use opened::Opened;
 pub use particulate_matter::ParticulateMatter;
@@ -60,6 +62,7 @@ pub enum DeviceStateValue {
     ThermostatHeating(thermostat_heating::ThermostatHeating, bool),
     ThermostatInHeatMode(thermostat_in_heat_mode::ThermostatInHeatMode, bool),
     IsRunning(is_running::IsRunning, bool),
+    LastButtonPress(last_button_press::LastButtonPress, DateTime),
     LightLevel(light_level::LightLevel, Lux),
     Opened(opened::Opened, bool),
     ParticulateMatter(particulate_matter::ParticulateMatter, MicrogramsPerCubicMeter),

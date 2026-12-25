@@ -16,7 +16,7 @@ Keep client fields and construction private to the context. Do not expose a serv
 
 `main.rs` configures one client per shared integration and passes it to the consuming contexts. Clients own transport handles, not receivers. Cloning a client shares the existing MQTT connection or HTTP pool. Home Assistant combines both transports in one client.
 
-Each named subscription method creates an independent receiver with a typed `recv()`. Device state and remote use different receivers even when they use the same Home Assistant or Zigbee2MQTT filter. Zigbee2MQTT reports decode each configured channel separately so a malformed field does not block unrelated channels. See [MQTT routing](infrastructure.md).
+Each named subscription method creates an independent receiver with a typed `recv()`. Device state and remote use separate Zigbee2MQTT receivers. Device state also receives Home Assistant state changes and Hue events separately. Zigbee2MQTT reports decode each configured channel separately so a malformed field does not block unrelated channels. See [MQTT routing](infrastructure.md).
 
 **ACL Rust module**: use `app/src/acl/<device>/` for stateful anti-corruption boundaries over difficult external interfaces. The ACL can own protocol state and synchronization, but adapters in `device_state` and `command` remain responsible for domain translation. See [anti-corruption layers](acl.md).
 

@@ -36,7 +36,7 @@ fn metric_value(value: &DeviceStateValue) -> f64 {
         DeviceStateValue::Temperature(_, v) => v.into(),
         DeviceStateValue::TotalEnergyConsumption(_, v) => v.into(),
         DeviceStateValue::TotalRadiatorConsumption(_, v) => v.into(),
-        DeviceStateValue::CompletionTime(_, v) => v.unix_millis() as f64,
+        DeviceStateValue::CompletionTime(_, v) | DeviceStateValue::LastButtonPress(_, v) => v.unix_millis() as f64,
         DeviceStateValue::EnergySaving(_, v)
         | DeviceStateValue::ThermostatHeating(_, v)
         | DeviceStateValue::ThermostatInHeatMode(_, v)

@@ -49,6 +49,7 @@ pub struct DeviceStateModule {
     tasmota_ds: TasmotaIncomingDataSource,
     z2m_ds: Z2mIncomingDataSource,
     thermostat_ds: ThermostatIncomingDataSource,
+    hue_ds: adapter::hue::HueIncomingDataSource,
     ha_ds: HomeAssistantIncomingDataSource,
     lgtv_ds: LgtvIncomingDataSource,
     energy_meter_ds: EnergyMeterIncomingDataSource,
@@ -73,6 +74,7 @@ impl DeviceStateModule {
         let tasmota_ds = TasmotaIncomingDataSource::new(tasmota).await?;
         let z2m_ds = Z2mIncomingDataSource::new(z2m).await?;
         let thermostat_ds = ThermostatIncomingDataSource::new(thermostat_reports, thermostat_device_ids);
+        let hue_ds = adapter::hue::HueIncomingDataSource(ha_client.subscribe_hue_events().await?);
         let ha_ds = HomeAssistantIncomingDataSource::new(ha_client).await?;
         let lgtv_ds = LgtvIncomingDataSource::new(lgtv).await?;
         let energy_meter_ds = EnergyMeterIncomingDataSource::new(energy_reading_rx);
@@ -84,6 +86,7 @@ impl DeviceStateModule {
             tasmota_ds,
             z2m_ds,
             thermostat_ds,
+            hue_ds,
             ha_ds,
             lgtv_ds,
             energy_meter_ds,
@@ -115,6 +118,7 @@ impl DeviceStateModule {
             () = self.client.run_source(self.tasmota_ds) => "Tasmota",
             () = self.client.run_source(self.z2m_ds) => "Z2M",
             () = self.client.run_source(self.thermostat_ds) => "Thermostat",
+            () = self.client.run_source(self.hue_ds) => "Hue",
             () = self.client.run_source(self.ha_ds) => "HomeAssistant",
             () = self.client.run_source(self.lgtv_ds) => "LGTV",
             () = self.client.run_source(self.energy_meter_ds) => "EnergyMeter",

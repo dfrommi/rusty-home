@@ -117,7 +117,7 @@ pub async fn main() -> anyhow::Result<()> {
         )
         .await;
 
-    let remote_module = RemoteModule::new(&z2m, &ha, trigger_module.client()).await?;
+    let remote_module = RemoteModule::new(&z2m, trigger_module.client()).await?;
 
     let observability_module = observability::ObservabilityModule::new(
         settings.metrics.victoria_url.clone(),

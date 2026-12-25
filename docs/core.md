@@ -4,7 +4,9 @@ Read this before using historical state or estimation helpers in calculations an
 
 ## Calendar dates
 
-`Date` represents a local calendar date (`YYYY-MM-DD`). `Date::now()` follows `DateTime::now()`, including the task-local test clock. Subtracting two dates gives a signed integer count of calendar days. Use `Duration` for elapsed time instead: a local day can span 23 or 25 hours. Keep Chrono types inside the time wrappers.
+`Date` represents a local calendar date (`YYYY-MM-DD`). `Date::now()` follows `DateTime::now()`, including the task-local test clock. Subtracting two dates gives a signed integer count of calendar days. Use `Duration` for elapsed time instead: a local day can span 23 or 25 hours.
+
+Use `crate::core::time` instead of Chrono so calculations respect the task-local clock. `app/build.rs` runs the rules in `app/arch-lint.toml` during Cargo builds and checks. The `no-chrono` rule rejects Chrono imports and qualified paths outside `app/src/core/time/`. It does not catch references inside macro arguments or `extern crate` declarations.
 
 ## Timestamp semantics
 

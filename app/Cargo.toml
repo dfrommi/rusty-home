@@ -42,3 +42,7 @@ jpeg-encoder = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 assert-json-diff = { workspace = true }
 mockito = { workspace = true }
+
+[build-dependencies]
+anyhow = { workspace = true }
+arch-lint = "=0.13.1"

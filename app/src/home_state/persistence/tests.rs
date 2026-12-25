@@ -145,8 +145,7 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
             }
             HomeStateValue::CompletionTime(_, time) => {
                 assert_eq!(
-                    chrono::DateTime::parse_from_rfc3339(json.as_str().context("expected ISO datetime")?)?
-                        .timestamp_millis(),
+                    DateTime::from_iso(json.as_str().context("expected ISO datetime")?)?.unix_millis(),
                     time.unix_millis()
                 );
             }

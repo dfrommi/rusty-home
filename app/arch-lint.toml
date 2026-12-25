@@ -1,0 +1,10 @@
+[[scopes]]
+name = "outside-time"
+paths = ["src/**"]
+exclude = ["src/core/time/**"]
+
+[[restrict-use]]
+name = "no-chrono"
+scope = "outside-time"
+deny = ["chrono", "chrono::**", "r#chrono", "r#chrono::**"]
+message = "Use crate::core::time instead of chrono"

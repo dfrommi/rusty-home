@@ -33,6 +33,8 @@ Dispatch success does not confirm the physical effect. A crash between dispatch 
 
 Command JSON and target external IDs are storage contracts. The top-level key is the snake_case command type. `push_notify` uses `operation`, `recipient` and `notification`. Washing machine show commands also include `state` and, for `in_progress`, `progress` and `estimated_end`. A change to either value makes a new command. Dismissals need neither. Home Assistant builds a separate notification payload.
 
+`display_notification` targets one logical display. Like push notifications, it deduplicates successful submissions, not observed delivery. See [OpenEPaperLink](hardware/openepaperlink.md) for configuration and firmware-specific limitations.
+
 Source: `app/src/command/client.rs`, `app/src/command/adapter/persistence.rs`, `app/src/command/domain/mod.rs`.
 
 ## Resource plans and rule results

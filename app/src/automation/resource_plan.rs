@@ -1,10 +1,10 @@
 use crate::automation::action::{
     AutoTurnOff, BlockAutomation, Dehumidify, FollowDefaultSetting, FollowTargetHeatingDemand, HomeAction,
     InformDeviceState, InformWindowOpen, InitializeHeating, PauseHeatingForVentilation, PurifyAir, RemoteTurnOff,
-    UserTriggerAction,
+    UserTriggerAction, VacationCountdown,
 };
 use crate::command::{
-    BuzzDoorTarget, CommandTarget, ControlFanTarget, EnergySavingDevice, Fan, NotificationLight, PowerToggle,
+    BuzzDoorTarget, CommandTarget, ControlFanTarget, Display, EnergySavingDevice, Fan, NotificationLight, PowerToggle,
     PushNotifyTarget, PushRecipient, SetEnergySavingTarget, SetHeatingTarget, SetLightNotificationTarget,
     SetPowerTarget,
 };
@@ -128,6 +128,7 @@ pub fn resource_plans() -> Vec<ResourcePlan> {
             PushNotifyTarget::WashingMachine(PushRecipient::Sabine).into(),
             vec![InformDeviceState::WashingMachine(PushRecipient::Sabine).into()],
         ),
+        (Display::Vacation.into(), vec![VacationCountdown(Display::Vacation).into()]),
         // --- Door ---
         (
             BuzzDoorTarget {
@@ -210,6 +211,27 @@ mod tests {
             rules.as_slice(),
             [HomeAction::UserTriggerAction(_), HomeAction::FollowDefaultSetting(_),]
         ));
+    }
+
+    #[test]
+    fn vacation_display_falls_back_to_blank() {
+        use crate::command::{Command, DisplayContent, DisplayNotification};
+        let plan = resource_plans()
+            .into_iter()
+            .find(|p| p.target == Display::Vacation.into())
+            .unwrap();
+        assert!(matches!(
+            plan.rules.as_slice(),
+            [HomeAction::VacationCountdown(_), HomeAction::FollowDefaultSetting(_)]
+        ));
+        assert_eq!(
+            plan.target.to_default_command(),
+            Some(Command::DisplayNotification(DisplayNotification {
+                display: Display::Vacation,
+                content: DisplayContent::Blank,
+                checkin_interval: None,
+            }))
+        );
     }
 
     #[test]

@@ -38,6 +38,11 @@ serde_json = "1"
 #MQTT dependencies
 mqtt5 = { version = "0.56", default-features = false }
 
+# Display rendering
+resvg = { version = "0.51", default-features = false, features = ["fontdb"] }
+ttf-noto-sans = { version = "0.1.2", default-features = false, features = ["bold"] }
+jpeg-encoder = "0.7"
+
 #Web dependencies
 actix-web = "4"
 reqwest = { version = "*", features = ["json", "stream", "form"] }

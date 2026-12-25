@@ -31,9 +31,12 @@ infrastructure = { path = "../lib/infrastructure" }
 
 rand = { workspace = true }
 
-reqwest = { workspace = true }
-reqwest-middleware = { workspace = true }
+reqwest = { workspace = true, features = ["multipart"] }
+reqwest-middleware = { workspace = true, features = ["multipart"] }
 eventsource-stream = "0.2"
+resvg = { workspace = true }
+ttf-noto-sans = { workspace = true }
+jpeg-encoder = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

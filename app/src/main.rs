@@ -104,6 +104,7 @@ pub async fn main() -> anyhow::Result<()> {
         ha.clone(),
         hue,
         &settings.nuki,
+        &settings.epaper,
         thermostat_client,
     )?;
 

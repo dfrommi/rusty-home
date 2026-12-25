@@ -22,6 +22,7 @@ impl CommandModule {
         ha_client: HomeAssistantClient,
         hue: crate::client::HueClient,
         nuki: &crate::settings::NukiSettings,
+        epaper: &crate::settings::EpaperSettings,
         thermostat: ThermostatClient,
     ) -> anyhow::Result<Self> {
         let tasmota_executor = adapter::TasmotaCommandExecutor::new(tasmota);
@@ -39,6 +40,7 @@ impl CommandModule {
             ha_executor,
             hue,
             thermostat_executor,
+            adapter::EpaperCommandExecutor::new(epaper)?,
         );
         Ok(Self {
             client: CommandClient::new(dispatcher, CommandExecutionRepository::new(db)?),

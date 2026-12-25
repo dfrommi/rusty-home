@@ -53,3 +53,4 @@ These explanations also serve as a human reference. Agents must read the project
 | [Local thermal comfort](thermal-comfort.md) | Designing or calibrating comfort estimates | Radiant warmth, cold surfaces, solar storage, and manual measurements |
 | [Probabilistic state estimation](probabilistic-state-estimation.md) | Designing continuous estimates from sensor history | Sigmoids, decay, feature choice, and model fitting |
 | [LG WebOS](hardware/lg-webos.md) | Changing the TV integration | TV model, MQTT state topics, and command mapping |
+| [OpenEPaperLink](hardware/openepaperlink.md) | Integrating displays or troubleshooting tag delivery and connectivity | Firmware-specific queue and sleep behavior, submission deduplication, future reflection and reboot precautions |

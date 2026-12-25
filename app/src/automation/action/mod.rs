@@ -7,6 +7,7 @@ mod inform_window_open;
 mod purify_air;
 mod remote_turn_off;
 mod user_trigger_action;
+mod vacation_countdown;
 
 use super::RuleEvaluationContext;
 use crate::{command::Command, trigger::UserTriggerId};
@@ -22,6 +23,7 @@ pub use inform_window_open::InformWindowOpen;
 pub use purify_air::PurifyAir;
 pub use remote_turn_off::RemoteTurnOff;
 pub use user_trigger_action::UserTriggerAction;
+pub use vacation_countdown::VacationCountdown;
 
 #[derive(Debug, Clone)]
 pub enum RuleResult {
@@ -37,6 +39,7 @@ pub trait Rule {
 
 #[derive(Debug, Clone, derive_more::From, r#macro::IdDelegation)]
 pub enum HomeAction {
+    VacationCountdown(VacationCountdown),
     Dehumidify(Dehumidify),
     InformDeviceState(InformDeviceState),
     InformWindowOpen(InformWindowOpen),
@@ -61,6 +64,7 @@ impl Display for HomeAction {
 impl HomeAction {
     pub fn evaluate(&self, ctx: &RuleEvaluationContext) -> Result<RuleResult> {
         match self {
+            HomeAction::VacationCountdown(rule) => rule.evaluate(ctx),
             HomeAction::Dehumidify(rule) => rule.evaluate(ctx),
             HomeAction::InformDeviceState(rule) => rule.evaluate(ctx),
             HomeAction::InformWindowOpen(rule) => rule.evaluate(ctx),

@@ -17,6 +17,7 @@ pub struct Settings {
     pub tasmota: TasmotaSettings,
     pub lgtv: LgtvSettings,
     pub nuki: NukiSettings,
+    pub epaper: EpaperSettings,
     pub metrics: MetricsExportSettings,
     pub tado: TadoSettings,
     pub device_availability: DeviceAvailabilityConfig,
@@ -61,6 +62,11 @@ pub struct LgtvSettings {
 #[derive(Debug, Deserialize, Clone)]
 pub struct Zigbee2MqttSettings {
     pub event_topic: String,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct EpaperSettings {
+    pub url: String,
 }
 
 #[derive(Debug, Deserialize, Clone)]

@@ -5,6 +5,7 @@ use crate::{
     },
     home_state::StateSnapshot,
 };
+mod epaper;
 mod homeassistant;
 mod lgtv;
 pub mod nuki;
@@ -13,6 +14,7 @@ mod tasmota;
 mod thermostat;
 pub mod z2m;
 
+pub use epaper::EpaperCommandExecutor;
 pub use homeassistant::HomeAssistantCommandExecutor;
 pub use lgtv::LgTvCommandExecutor;
 pub use nuki::NukiCommandExecutor;
@@ -29,6 +31,7 @@ pub struct CommandDispatcher {
     homeassistant: HomeAssistantCommandExecutor,
     hue: crate::client::HueClient,
     thermostat: ThermostatCommandExecutor,
+    epaper: EpaperCommandExecutor,
 }
 
 impl CommandDispatcher {
@@ -40,6 +43,7 @@ impl CommandDispatcher {
         homeassistant: HomeAssistantCommandExecutor,
         hue: crate::client::HueClient,
         thermostat: ThermostatCommandExecutor,
+        epaper: EpaperCommandExecutor,
     ) -> Self {
         Self {
             tasmota,
@@ -49,6 +53,7 @@ impl CommandDispatcher {
             homeassistant,
             hue,
             thermostat,
+            epaper,
         }
     }
 
@@ -60,6 +65,7 @@ impl CommandDispatcher {
                 CommandState::NotReflected
             }),
             Command::SetPower(command) => command.command_state(snapshot),
+            Command::DisplayNotification(command) => Ok(command.command_state()),
             Command::PushNotify(command) => command.command_state(snapshot),
             Command::SetLightNotification(command) => command.command_state(snapshot),
             Command::SetEnergySaving(command) => command.command_state(snapshot),
@@ -90,6 +96,12 @@ impl CommandDispatcher {
                 power_on,
             }) => self.lgtv.set_piccap_power(*power_on).await,
             Command::SetHeating(command) => return self.thermostat.set_heating(command).await,
+            Command::DisplayNotification(command) => {
+                let mac = match command.display {
+                    crate::command::Display::Vacation => "00000272B8D43E11",
+                };
+                self.epaper.show(mac, command).await
+            }
             Command::PushNotify(PushNotify::Dismiss(target)) => {
                 self.homeassistant.dismiss_push_notification(*target).await
             }
@@ -159,6 +171,8 @@ mod metrics {
         Nuki,
         #[display("HUE")]
         Hue,
+        #[display("OEPL")]
+        OpenEpaperLink,
         #[display("HA")]
         HomeAssistant,
         #[allow(clippy::upper_case_acronyms)]

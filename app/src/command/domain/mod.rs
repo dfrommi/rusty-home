@@ -1,5 +1,6 @@
 mod buzz_door;
 mod control_fan;
+mod display_notification;
 mod push_notify;
 mod set_energy_saving;
 mod set_heating;
@@ -8,6 +9,7 @@ mod set_power;
 
 pub use buzz_door::{BuzzDoor, BuzzDoorTarget, Lock};
 pub use control_fan::{ControlFan, ControlFanTarget, Fan};
+pub use display_notification::{Display, DisplayContent, DisplayNotification};
 pub use push_notify::{PushNotification, PushNotify, PushNotifyTarget, PushRecipient, WashingMachineState};
 pub use set_energy_saving::{EnergySavingDevice, SetEnergySaving, SetEnergySavingTarget};
 pub use set_heating::{HeatingTargetState, SetHeating, SetHeatingTarget};
@@ -30,6 +32,7 @@ pub enum CommandState {
 pub enum Command {
     SetPower(SetPower),
     SetHeating(SetHeating),
+    DisplayNotification(DisplayNotification),
     PushNotify(PushNotify),
     SetLightNotification(SetLightNotification),
     SetEnergySaving(SetEnergySaving),
@@ -41,6 +44,7 @@ pub enum Command {
 pub enum CommandTarget {
     SetPower(SetPowerTarget),
     SetHeating(SetHeatingTarget),
+    Display(Display),
     PushNotify(PushNotifyTarget),
     SetLightNotification(SetLightNotificationTarget),
     SetEnergySaving(SetEnergySavingTarget),
@@ -53,6 +57,7 @@ impl Command {
         match self {
             Command::SetPower(command) => CommandTarget::SetPower(command.target()),
             Command::SetHeating(command) => CommandTarget::SetHeating(command.target()),
+            Command::DisplayNotification(command) => CommandTarget::Display(command.display),
             Command::PushNotify(command) => CommandTarget::PushNotify(command.target()),
             Command::SetLightNotification(command) => CommandTarget::SetLightNotification(command.target()),
             Command::SetEnergySaving(command) => CommandTarget::SetEnergySaving(command.target()),
@@ -65,6 +70,7 @@ impl Command {
         match self {
             Command::SetPower(command) => command.display_parts(),
             Command::SetHeating(command) => command.display_parts(),
+            Command::DisplayNotification(command) => command.display_parts(),
             Command::PushNotify(command) => command.display_parts(),
             Command::SetLightNotification(command) => command.display_parts(),
             Command::SetEnergySaving(command) => command.display_parts(),
@@ -79,6 +85,7 @@ impl CommandTarget {
         match self {
             CommandTarget::SetPower(target) => target.to_default_command().map(Into::into),
             CommandTarget::SetHeating(target) => target.to_default_command().map(Into::into),
+            CommandTarget::Display(display) => Some(display.to_default_command().into()),
             CommandTarget::PushNotify(target) => target.to_default_command().map(Into::into),
             CommandTarget::SetLightNotification(target) => target.to_default_command().map(Into::into),
             CommandTarget::SetEnergySaving(target) => target.to_default_command().map(Into::into),
@@ -105,6 +112,7 @@ impl std::fmt::Display for CommandTarget {
         match self {
             CommandTarget::SetPower(target) => target.fmt(f),
             CommandTarget::SetHeating(target) => target.fmt(f),
+            CommandTarget::Display(display) => display.fmt(f),
             CommandTarget::PushNotify(target) => target.fmt(f),
             CommandTarget::SetLightNotification(target) => target.fmt(f),
             CommandTarget::SetEnergySaving(target) => target.fmt(f),
@@ -225,6 +233,10 @@ mod test {
 
     #[test]
     fn notification_targets_have_clear_ids_and_display() {
+        let display = CommandTarget::Display(Display::Vacation);
+        assert_eq!(display.to_string(), "Display[Test]");
+        assert_eq!(display.to_default_command().unwrap().display_parts().target, "Display[Test]");
+
         let push_command = Command::PushNotify(PushNotify::Show {
             recipient: PushRecipient::Dennis,
             notification: PushNotification::WindowOpened,

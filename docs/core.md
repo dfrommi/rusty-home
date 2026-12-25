@@ -2,6 +2,10 @@
 
 Read this before using historical state or estimation helpers in calculations and rules. The time DSL and deterministic `DateTime` guidance live in `<repo-root>/AGENTS.md`. Current time APIs are in `app/src/core/time/`.
 
+## Calendar dates
+
+`Date` represents a local calendar date (`YYYY-MM-DD`). `Date::now()` follows `DateTime::now()`, including the task-local test clock. Subtracting two dates gives a signed integer count of calendar days. Use `Duration` for elapsed time instead: a local day can span 23 or 25 hours. Keep Chrono types inside the time wrappers.
+
 ## Timestamp semantics
 
 `DataFrame` drops consecutive identical values on insert. Timestamps mark when a value became active, not the arrival time of the latest identical message. Home-state calculation reuses the previous timestamp when its calculated value is unchanged.

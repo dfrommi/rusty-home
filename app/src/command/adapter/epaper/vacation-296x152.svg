@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="296" height="152" viewBox="0 0 296 152">
+  <rect width="296" height="152" fill="white"/>
+  <!-- Canadian maple leaf above the Rockies -->
+  <path fill="red" d="M68 4 76 21 85 16 81 42 94 28 97 35 112 32 107 47 114 50 91 68 94 75 70 71 71 85H65L66 71 42 75 45 68 22 50 29 47 24 32 39 35 42 28 55 42 51 16 60 21Z"/>
+  <path d="M3 121 37 78 58 99 71 89 78 95 100 70 136 121Z"/>
+  <path fill="white" d="M19 106 37 83 52 99 38 92 32 101 31 95Z M81 97 100 76 120 105 102 91 99 99 94 90Z M55 107 71 93 79 102 70 99Z"/>
+  <!-- Spruce silhouettes and lake reflections -->
+  <defs><path id="spruce" d="M0 0 -7 15 -3 14 -11 27 -6 26 -15 41H15L6 26 11 27 3 14 7 15Z"/></defs>
+  <use href="#spruce" x="15" y="82"/>
+  <use href="#spruce" x="122" y="82"/>
+  <path d="M1 119H136V124H1Z M9 129H79L55 133H18Z M87 129H128L114 133H83Z M39 138H110L95 142H51Z M58 146H83L73 149H64Z"/>
+  <g font-family="Noto Sans" font-weight="700" text-anchor="middle">
+    <text x="211" y="26" font-size="18" letter-spacing="3">URLAUB</text>
+    <text x="211" y="{{baseline}}" font-size="{{size}}">{{value}}</text>
+    <text x="211" y="137" font-size="20">{{unit}}</text>
+  </g>
+</svg>

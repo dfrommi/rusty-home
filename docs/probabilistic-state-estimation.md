@@ -93,7 +93,7 @@ Where:
 - `w₁, w₂, ...` — weights that control how strongly each feature pushes the probability up or down
 - `f₁, f₂, ...` — engineered features (e.g., `weighted_aged_sum`)
 
-**Occupancy calibration:** Run `python3 analysis/occupancy/calibrate.py` (Python 3.10+, standard library) to fit both models from synthetic histories. The script prints candidate coefficients and predictions. It does not update `app/src/home_state/items/occupancy.rs`. Targets are preferences, not guaranteed predictions: after 57 minutes of presence followed by 3 minutes of absence, the 4-minute model estimates about 63% against a 5% target.
+**Occupancy calibration:** Synthetic histories encode desired behavior, not measured occupancy. Targets are preferences, not guaranteed predictions: after 57 minutes of presence followed by 3 minutes of absence, the 4-minute model estimates about 63% against a 5% target.
 
 **Calibration versus training:** For specified probabilities strictly between 0 and 1, you can fit a line to the log-odds of the targets. For observed binary outcomes, fit logistic regression directly. The logit is undefined at 0 and 1.
 

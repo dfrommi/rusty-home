@@ -1,7 +1,5 @@
 # Heating Control
 
-This page records the physical behavior, observations, control problems, and approaches tried. It is not a copy of the current implementation. Use the source links at the end for current rules and thresholds. Read this page before changing heating: code alone does not explain the TRV or the building's heating plant.
-
 ## Physical setup and observed TRV behavior
 
 The apartment has six radiators: two in the living room, and one each in the bedroom, kitchen, Room of Requirements, and bathroom. The two living-room radiators share one heating zone. Each radiator has a Sonoff TRV, a surface temperature sensor, and a pipe sensor beside the pipe where heat flows into the radiator. The resident reports that the current mount holds the sensor about 2 cm from the pipe. A chimney-shaped path guides air heated by the pipe to the sensor's air inlet. The reading is therefore not a direct measurement of pipe-metal temperature. Room temperature comes from Tado in the living room and study, a Zigbee sensor in the kitchen, and bathroom sensors in the bathroom. For the bedroom, `app/src/home_state/items/temperature.rs` combines the bed sensor (75%) and Tado (25%) by inverse distance. The bedroom TRV receives this same estimate.
@@ -15,28 +13,9 @@ These are observations from this setup, not guarantees for every TRV or firmware
 
 ## Zone targets and radiator feedback
 
-`TargetHeatingMode` and `HeatingSetPoint::HeatingZone` describe the zone, not its actuators. Both living-room radiators use the same band. A temporary stop at the upper bound, during cooldown, or for ventilation does not switch the zone off. An explicit `HeatingMode::Off` retains the trigger ID, blocks heat, and uses the automatic band for display. It does not request 0 °C. Off overrides expire under the same rules as manual heat.
+A zone target expresses intent, not actuator state. The two living-room radiators share a target but respond independently. Pausing for ventilation or reaching the upper bound does not mean the resident switched heating off. Off is a mode, not a request for 0 °C. Older Off samples can contain synthetic zeros.
 
-Device state records the reported TRV setpoint and accuracy-derived lower bound even in Off mode. Use the reported mode, not a zero setpoint, to identify an off TRV. For monitoring, `ThermostatSetPoint::Radiator` still projects the physical band and `HeatingSetPoint::Radiator` still exposes a per-radiator series backed by the zone target. Older Off samples can contain synthetic zeros.
-`HeatingActive::Radiator` reads `ThermostatHeating` from device state. It follows `running_state` (heat or idle), independent of the configured system mode and opening limit. It does not prove that the radiator is delivering heat. `HeatingActive::HeatingZone` is true if any radiator reports heat. Idle requires idle reports from all radiators. HomeKit uses zone activity; cycle control uses individual radiator activity.
-
-Device state alone stores `ThermostatInHeatMode` (`system_mode` heat or off). Missing or unrecognized values for either signal do not overwrite previous feedback. SQLite creates the new activity tags on startup; no activity history is inferred from old openings. `ValveOpening::Configured` is the reported on-position limit. `ValveOpening::Effective` uses that limit when `running_state` is heat and zero when idle; it is not a measured position. The adapter needs both running state and opening limit to update it. `ValveOpening::BarelyWarm` estimates a starting opening. `ValveOpening::Target` is the requested setting if a cycle runs, not permission to start one. `ValveOpeningAdjustment::Combined` combines the radiator and room recommendations.
-
-## Current cycle policy
-
-The application decides separately for each radiator. `HeatingPermitted` blocks heat when the target is disabled, radiator cooldown requires `MustOff`, or the measured room temperature reaches the upper bound. The 15-minute room forecast still informs opening adjustments, but cannot veto a start. `HeatingRequired` also applies normal hysteresis: start at or below the lower bound and follow the radiator’s reported activity inside the band. A falling forecast alone cannot start heat. Zero requested opening means Off. The TRV receives the actual temperature band during heating.
-
-On entry to Comfort, each new Manual trigger (even at the same setpoint), and Sleep in the bedroom only, the first decision uses `HeatingPermitted`. This can start an idle radiator inside the band. An initial Off also counts: cooling into the band later does not start heat. A higher-priority ventilation pause defers that decision. Both actions preserve the Manual trigger ID.
-
-`InitializeHeating` compares its [last activation](commands-and-automation.md) with the zone’s deduplicated `TargetHeatingMode` timestamp. The two living-room radiators share that timestamp but initialize independently. Restart clears activation history, so an existing mode can initialize again. There is no confirmation period or retry if the TRV still reports idle on the next evaluation.
-
-After ventilation ends, the pause lasts 5 minutes in Comfort and 20 minutes in other modes. An active manual request bypasses this delay. During ventilation it must be newer than the ventilation start. After the delay, normal cycle control resumes. The pause does not read valve recommendations or activity. An old increase cannot extend the pause or start a cycle.
-
-Each cycle starts at the radiator’s barely-warm estimate, limited by the radiator minimum and mode maximum. A start needs neither the previous configured opening nor adjustment history. If the combined recommendation is missing, the current surface recommendation still enforces cooldown. An active cycle needs the configured opening, not a barely-warm estimate. Once the device reports a changed opening, the normal observation interval applies. Leaving `Hold` alone does not shorten that interval. Stop decisions bypass it.
-
-The current surface recommendation uses measured temperatures, not a surface gradient. The 15-minute surface forecast is diagnostic only. The room forecast can suggest an opening step or cancel a soft recommendation. It cannot force a step or a stop. See `app/src/home_state/items/heating/valve_opening_adjustment.rs` for the priority rules.
-
-To investigate a decision, check `reason` in the cycle, opening and automation trace events. The barely-warm estimate logs `source=observed` with the selected sample age and temperature change, or `source=fallback` when no sample qualifies. These are debug events, not new home-state series. See [observability](observability.md) for export filters.
+Distinguish configured mode, reported activity and actual heat delivery. An idle TRV may still be in heat mode. Effective opening is an estimate based on activity and the configured limit, not a measured position. Do not reconstruct historical activity from limits alone.
 
 ## Why control is difficult
 
@@ -83,15 +62,4 @@ The resident wants cold-start decisions to rely less on guessing, or to make a b
 
 The mount's chimney is part of the measurement. Moving the sensor closer may shorten the air path, but it may also change airflow and room-air mixing. Do not assume that direct contact or insulation would improve this mount. Compare one changed position with its current position while leaving other mounts unchanged. Include cold starts, warm restarts and periods after closure. Check response delay, missing rises and rises while the radiator is not reporting heat. A faster rise alone does not show that the signal separates new heating from residual warmth.
 
-`RadiatorPipe` is currently mapped as device state. It is not used by the home-state or automation code. Keep the existing panel sensor for local warmth and allocator comparison. Pipe temperature alone does not measure flow or heat output. See the [offline findings and evaluation plan](heating-evaluation.md) before changing cycle control. Surface warmth as a comfort benefit and surface temperature as a predictor of room heating are separate questions.
-
-## Current implementation references
-
-For current behavior, inspect the source rather than copying its algorithms here:
-
-- `app/src/acl/thermostat/` — thermostat protocol and synchronization.
-- `app/src/home_state/items/heating/` — derived heating state and calculations.
-- `app/src/automation/action/heating/` and `app/src/automation/resource_plan.rs` — heating actions and their order.
-- `app/src/command/domain/set_heating.rs` and `app/src/command/adapter/thermostat.rs` — heating command behavior and dispatch.
-
-Related project guidance: [apartment context](apartment.md), [anti-corruption layers](acl.md), [home state](home-state.md), and [commands and automation](commands-and-automation.md).
+Keep the existing panel sensor for local warmth and allocator comparison. Pipe temperature alone does not measure flow or heat output. See the [offline findings and evaluation plan](heating-evaluation.md) before changing cycle control. Surface warmth as a comfort benefit and surface temperature as a predictor of room heating are separate questions.

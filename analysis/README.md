@@ -1,6 +1,6 @@
 # Home behavior investigations
 
-Use an investigation to assess resident feedback or decide whether a change improves how the home behaves. For routine maintenance (sensor mappings, payload fixes, refactoring or deployment), use normal tests and update affected documentation. No investigation record is needed unless the work follows up on feedback or an existing investigation.
+Use an investigation to assess resident feedback or decide whether a change improves how the home behaves. For routine maintenance (sensor mappings, payload fixes, refactoring or deployment), use normal tests. No investigation record is needed unless the work follows up on feedback or an existing investigation.
 
 Use `improve-home-behavior` to process resident feedback or revisit a decision. Keep one `analysis/<topic>/investigation.md` per behavior. Reuse the topic across sessions. Store reusable queries or calibration scripts beside the record. Keep snapshots, raw notes and personal identifiers outside Git.
 
@@ -58,7 +58,7 @@ Validation: <what was verified; next check and success criterion if pending>
 
 Use one unindented `Feedback: #12, #14` line per entry, or `Feedback: none` for work without feedback. List only IDs actually assessed in that entry. A reference means **reviewed**, not resolved. Reuse IDs across topics or follow-ups. For an observation that raises two issues, record both or list the outstanding check under pending follow-up before counting it as reviewed.
 
-The revision identifies the code examined, not the deployment or resulting commit. Note relevant local changes separately. Git owns implementation history; keep established system behavior in the relevant page under `docs/`.
+The revision identifies the code examined, not the deployment or resulting commit. Note relevant local changes separately. Git owns implementation history. Investigations leave `docs/` unchanged unless the user explicitly requests a documentation change.
 
 ## List unreviewed feedback
 

@@ -51,7 +51,7 @@ For authorized changes, test representative scenarios and counterexamples. When 
 
 For the selected topic, update the record per `analysis/README.md` or present the proposed entry for a read-only request. Distinguish proposed, implemented and observed outcomes. Before ending a session that depends on later evidence, create or refresh `## Pending follow-up` per the README, including the reason for any new instrumentation. Close completed checks in history. Save reusable analysis beside the record when reproducing a finding would otherwise require rediscovery.
 
-Separate lasting knowledge from investigation findings. Route newly confirmed apartment conditions, resident preferences, device behavior and design rationale to the authoritative topic via `docs/index.md`. Label reported facts and preferences as such, not as control rules. Propose the documentation update if edits are outside scope.
+Keep investigation output in `analysis/`. Treat `docs/` as read-only unless the user explicitly requests a documentation change; then apply `docs/index.md`.
 
 Keep cross-topic feedback unreviewed until all issues are assessed or outstanding checks are recorded per `analysis/README.md`.
 

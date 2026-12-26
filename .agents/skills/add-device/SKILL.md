@@ -15,7 +15,7 @@ Own the integration from external input to home state and, when requested, from 
 
 ## 1. Establish scope
 
-Read the `<repo-root>/docs/index.md` and inspect the nearest existing integration. Use supplied context and current source before asking questions.
+Read `<repo-root>/docs/index.md` and inspect the nearest existing integration. Use supplied context and current source before asking questions.
 
 If device IDs, capabilities or payload fields are missing, load `inspect-device-integrations` before asking for protocol evidence.
 
@@ -34,7 +34,7 @@ If required protocol evidence is missing, ask for payloads or device documentati
 
 ## 2. Agree the state slice
 
-Read `<repo-root>/docs/device-state.md` and `<repo-root>/docs/home-state.md`. Follow their links only for the affected topic: core history semantics, macros, physics, heating, or a hardware-specific constraint.
+Read `<repo-root>/docs/device-state.md` and `<repo-root>/docs/home-state.md`. Use the index for relevant physical and hardware constraints.
 
 Trace each measurement through adapter parsing, availability, persistence and reconstruction, home-state mapping or calculation, and its requested consumers. Reuse existing measurement and home-state types where they fit; end-to-end integration does not require new code in every layer.
 
@@ -83,8 +83,8 @@ For live verification, agree the deployment and device action with the user befo
 
 ## 6. Close the integration
 
-Follow the documentation rules in `<repo-root>/docs/index.md`. Review new or changed project facts, constraints, and device observations; update their authoritative topic pages and the index, or report why no documentation update is needed.
+Apply `docs/index.md` only if a documented constraint has changed or the integration reveals a durable constraint.
 
 Summarize the completed state and control paths, HomeKit exposure, test results, and deferred work. Separate implemented behavior from behavior verified on the device.
 
-**Done when:** documentation is accounted for and the handoff names every requested aspect as complete or explicitly deferred, with its verification status.
+**Done when:** the handoff names every requested aspect as complete or explicitly deferred, with its verification status.

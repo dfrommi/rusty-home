@@ -2,9 +2,7 @@
 
 ## Decision: deduplicate submissions, not deliveries
 
-The first integration uses the same `UnobservableDeduplicated` classification as `PushNotify`. The resource plan selects one notification per logical display. The command carries the display ID, typed notification data and an optional requested check-in interval. The adapter selects the template for the hardware, fills in the values, renders the image and uploads it. Use a default screen when no notification applies; the resource plan owns validity.
-
-Use the existing [command execution history](../commands-and-automation.md#state-classification-and-execution-guards). Skip an equal command if the latest successful dispatch for that display matches, including after a Rusty Home restart. Record success only when the gateway accepts the upload. A failed submission remains eligible for retry. Do not wait for radio delivery or report `Reflected` on HTTP success.
+Gateway acceptance confirms submission, not radio delivery. [Deduplicate submissions](../commands-and-automation.md#state-classification-and-execution-guards) so a sleeping tag does not cause repeated uploads.
 
 These displays are informational. We accept that a lost transfer, gateway restart or external change can leave stale content until the command changes. Changing only the interval can cause another submission but cannot force the tag to adopt it. No device-state feedback or separate delivery history is required initially.
 
@@ -17,9 +15,7 @@ Rusty Home requires `[epaper].url` at startup. Set it in the running application
 url = "http://OpenEpaperLink-13B8"
 ```
 
-`Display::Vacation` targets `00000272B8D43E11`. Its resource plan always includes the countdown rule. It counts remaining local calendar days, not elapsed 24-hour periods, and shows `Heute` on the configured date. A missing, invalid or past date makes the rule skip. Lower-priority rules can then run. If none applies, the global default selects a blank image. The countdown requests no special sleep interval (`ttl=0`). A new day changes the command, not necessarily the physical screen at midnight.
-
-The [rule](../../app/src/automation/action/vacation_countdown.rs) supplies the day count. The [adapter](../../app/src/command/adapter/epaper/mod.rs) renders a [296 × 152 SVG](../../app/src/command/adapter/epaper/vacation-296x152.svg) with embedded Noto Sans Bold and quantizes to black, white and red. Template changes alone do not invalidate persisted command history.
+The countdown follows local calendar days. A sleeping display may still show yesterday’s count after midnight. Template changes alone do not invalidate persisted command history.
 
 ## Tested hardware and firmware
 

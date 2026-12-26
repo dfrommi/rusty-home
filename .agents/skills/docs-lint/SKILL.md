@@ -23,7 +23,7 @@ Apply this authority model:
 
 - `AGENTS.md` owns agent workflow, commands, repository conventions, and code style.
 - `docs/index.md` owns documentation-maintenance rules and the topic map.
-- Topic pages own behavior, architecture, project constraints, rationale, and observations.
+- Topic pages own durable constraints, intent, rationale and observations.
 - `GLOSSARY.md` owns canonical domain terminology.
 - Current source is evidence of current implementation behavior.
 - A confirmed hardware observation is a separate fact from implementation behavior. Report any conflict without choosing a winner.
@@ -61,8 +61,8 @@ rg -n '\]\([^)]*\)' '<repo-root>/docs' '<repo-root>/AGENTS.md' '<repo-root>/GLOS
 Apply the cheapest deterministic checks before semantic review:
 
 - **Broken links:** a local Markdown target is absent or points to the wrong path.
-- **Index drift:** a documentation page is absent from `docs/index.md`, or an index entry has no page.
-- **Reachability:** a page is unindexed and has no inbound link from another in-scope documentation page. Index membership alone makes a page reachable.
+- **Index drift:** a topic page (excluding discussion transcripts) is absent from `docs/index.md`, or an index entry has no page.
+- **Reachability:** a topic page is unindexed and has no inbound link from another in-scope documentation page. Index membership alone makes a page reachable.
 - **Broken source paths:** an explicit repository path in prose does not exist.
 - **Broken symbol references:** a documented symbol is absent from its stated source path. If no path is stated, search the relevant project scope before reporting it.
 - **Heading and link ambiguity:** duplicate headings or imprecise anchors make links ambiguous.
@@ -85,7 +85,7 @@ Collect candidates before classifying them. Look for:
 - **Unclear fact status:** an observation, proposal, or old implementation is presented as current behavior.
 - **Oversized pages:** a page exceeds about 2,000 words or covers multiple distinct topics that users need independently. Treat size as a warning, not a failure.
 - **Thin pages:** a page contains only a few lines or lacks enough durable knowledge to distinguish it from a nearby topic. Treat this as a warning and inspect related pages before suggesting a merge.
-- **Missing project knowledge:** a referenced non-obvious constraint, rationale, device behavior, or rejected approach is known from the inspected evidence but lacks an authoritative home.
+- **Low-value additions:** apply the inclusion test in `docs/index.md`. Flag implementation summaries, task records and links to investigations. Recommend removing redundant text while preserving unique constraints.
 
 For each semantic candidate, attempt to refute it:
 

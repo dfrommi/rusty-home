@@ -40,6 +40,9 @@ Daily time ranges support crossing midnight.
 
 - Use `pub` instead of `pub(crate)`
 - Use `pub(super)` only within re-exported types or modules where access should be limited to parent module and siblings. Use `pub` if not re-exported.
+- Keep tests and test builders in the module under test. Extend existing enum modules for new variants.
+- Prefer plain maps under a single writer. For shared caches prefer synchronous Moka unless the cache work itself awaits.
+- Keep non-trivial calculations testable with plain data. Trace calibration constants alongside estimates.
 
 ## Resources
 

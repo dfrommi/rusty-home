@@ -1,6 +1,9 @@
 use r#macro::{EnumVariants, Id};
 
 use crate::core::domain::{Radiator, Room};
+use crate::core::math::round_to_one_decimal;
+use crate::core::time::DateTime;
+use crate::core::timeseries::DataFrame;
 use crate::core::unit::{DegreeCelsius, Meter};
 use crate::home_state::TemperatureChange;
 use crate::home_state::calc::{DerivedStateProvider, StateCalculationContext};
@@ -12,17 +15,20 @@ pub enum Temperature {
     Room(Room),
     Radiator(Radiator),
     ThermostatExternal(Radiator),
-    RadiatorIn15Minutes(Radiator),
+    RadiatorPipe(Radiator),
+    StoredWall(Room),
     RoomIn15Minutes(Room),
     BedroomCorner,
 }
 
-// Thermal-bridge temperature factor for the mould-prone bedroom corner.
-//
-// TODO calibrate empirically with a one-off IR thermometer reading on a
-// cold day: `f_Rsi = (T_surface - T_outside) / (T_room - T_outside)`.
-// Current value is a conservative estimate for an old-building exterior corner.
-const BEDROOM_CORNER_F_RSI: f64 = 0.55;
+// Stable December IR readings (corner/room/outside: 14.3/16.66/6 and
+// 14.5/17.27/5) suggest f_Rsi ≈ 0.78. Use this vulnerable surface as a
+// common reference for stored heat, not as a measured factor for every room.
+const WALL_F_RSI: f64 = 0.78;
+// Provisional: the corner barely cooled during ventilation. The observations
+// do not identify the time constant or the fraction that responds quickly.
+const WALL_TAU_HOURS: f64 = 8.0;
+const CORNER_STORED_SHARE: f64 = 0.6;
 
 pub struct TemperatureStateProvider;
 
@@ -59,10 +65,21 @@ impl DerivedStateProvider<Temperature, DegreeCelsius> for TemperatureStateProvid
             Temperature::ThermostatExternal(radiator) => {
                 ctx.device_state(DeviceTemperature::ThermostatExternal(radiator))?.value
             }
-            Temperature::RadiatorIn15Minutes(thermostat) => {
-                let current = ctx.device_state(DeviceTemperature::Radiator(thermostat))?.value;
-                let change = ctx.get(TemperatureChange::Radiator(thermostat))?.value;
-                current + change.per(t!(15 minutes))
+            Temperature::RadiatorPipe(radiator) => ctx.device_state(DeviceTemperature::RadiatorPipe(radiator))?.value,
+            Temperature::StoredWall(room) => {
+                // all_since alone can return retained data when current inputs are missing.
+                ctx.get(Temperature::Room(room))?;
+                ctx.get(Temperature::Outside)?;
+                let now = t!(now);
+                let since = now - t!(24 hours); // Three time constants within the 25 h retention.
+                let indoor = lagged_temperature(&ctx.all_since(Temperature::Room(room), since)?, now)?;
+                let outside = lagged_temperature(&ctx.all_since(Temperature::Outside, since)?, now)?;
+                ctx.trace(id, "lagged_room", indoor);
+                ctx.trace(id, "lagged_outside", outside);
+                ctx.trace(id, "tau_hours", WALL_TAU_HOURS);
+                ctx.trace(id, "f_rsi", WALL_F_RSI);
+                // Avoid persisting a change on every tick as the wall approaches equilibrium.
+                round_to_one_decimal(equilibrium(indoor, outside))
             }
             Temperature::RoomIn15Minutes(room) => {
                 let current = ctx.get(Temperature::Room(room))?.value;
@@ -70,31 +87,43 @@ impl DerivedStateProvider<Temperature, DegreeCelsius> for TemperatureStateProvid
                 current + change.per(t!(15 minutes))
             }
             Temperature::BedroomCorner => {
-                // Estimated surface temperature of the mould-prone upper corner in the
-                // bedroom (exterior wall). There is no physical sensor at this spot — and
-                // installing one would be invalidated by the dehumidifier's air drift —
-                // so the value is derived from indoor/outdoor air temperature via a
-                // thermal-bridge model:
-                //
-                //     T_surface = T_outside + f_Rsi * (T_room - T_outside)
-                //
-                // `f_Rsi` is the temperature factor of the corner (DIN 4108-2 / ISO 13788).
-                // A perfectly insulated wall would have `f_Rsi = 1.0`; the German code
-                // minimum for new buildings is 0.7; old-building exterior corners are
-                // typically 0.55-0.65.
-                let t_room = ctx.get(Temperature::Room(Room::Bedroom))?.value;
-                let t_outside = ctx.get(Temperature::Outside)?.value;
-                let t_surface = t_outside.0 + BEDROOM_CORNER_F_RSI * (t_room.0 - t_outside.0);
-
-                ctx.trace(id, "t_room", t_room);
-                ctx.trace(id, "t_outside", t_outside);
-                ctx.trace(id, "f_rsi", BEDROOM_CORNER_F_RSI);
-
-                DegreeCelsius(t_surface)
+                let room = ctx.get(Temperature::Room(Room::Bedroom))?.value;
+                let outside = ctx.get(Temperature::Outside)?.value;
+                let stored = ctx.get(Temperature::StoredWall(Room::Bedroom))?.value;
+                ctx.trace(id, "t_room", room);
+                ctx.trace(id, "t_outside", outside);
+                ctx.trace(id, "stored_wall", stored);
+                ctx.trace(id, "stored_share", CORNER_STORED_SHARE);
+                ctx.trace(id, "f_rsi", WALL_F_RSI);
+                corner_temperature(room, outside, stored)
             }
         }
         .into()
     }
+}
+
+fn equilibrium(room: DegreeCelsius, outside: DegreeCelsius) -> DegreeCelsius {
+    outside + WALL_F_RSI * (room - outside)
+}
+
+fn corner_temperature(room: DegreeCelsius, outside: DegreeCelsius, stored: DegreeCelsius) -> DegreeCelsius {
+    let target = equilibrium(room, outside);
+    target + CORNER_STORED_SHARE * (stored - target)
+}
+
+// A first-order wall responds to each recorded step by 1 - exp(-age/tau).
+// Seed with the oldest available value (the boundary predecessor if present).
+// A single startup reading therefore implies equilibrium, not zero degrees.
+fn lagged_temperature(history: &DataFrame<DegreeCelsius>, now: DateTime) -> Option<DegreeCelsius> {
+    let mut readings = history.iter();
+    let mut previous = readings.next()?.value;
+    let mut estimate = previous;
+    for reading in readings {
+        let age_hours = now.elapsed_since(reading.timestamp).as_hours_f64();
+        estimate = estimate + (reading.value - previous) * (1.0 - (-age_hours / WALL_TAU_HOURS).exp());
+        previous = reading.value;
+    }
+    Some(estimate)
 }
 
 //TODO make more generic for any value with distance weighting
@@ -118,6 +147,44 @@ fn calculate_weighted_temperature(sensors: &[(DegreeCelsius, Meter)]) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stable_corner_matches_ir_readings_and_changes_little_during_ventilation() {
+        for (room, outside, measured, aired_room, aired_outside) in
+            [(16.66, 6.0, 14.3, 16.57, 5.0), (17.27, 5.0, 14.5, 16.635, 4.0)]
+        {
+            let stored = equilibrium(DegreeCelsius(room), DegreeCelsius(outside));
+            assert!((stored.0 - measured).abs() < 0.1);
+            let aired = corner_temperature(DegreeCelsius(aired_room), DegreeCelsius(aired_outside), stored);
+            assert!((aired.0 - measured).abs() < 0.3);
+        }
+    }
+
+    #[test]
+    fn prolonged_frost_leaves_a_colder_corner_after_weather_recovers() -> anyhow::Result<()> {
+        use crate::core::timeseries::DataPoint;
+
+        let now = t!(now);
+        let room = DegreeCelsius(18.0);
+        let mild = DegreeCelsius(6.0);
+        let weather = DataFrame::new([DataPoint::new(mild, now - t!(24 hours))]);
+        assert_eq!(lagged_temperature(&weather, now), Some(mild));
+        let recovered = |hours| -> anyhow::Result<DegreeCelsius> {
+            let mut history = weather.clone();
+            history.insert(DataPoint::new(
+                DegreeCelsius(-5.0),
+                now - crate::core::time::Duration::hours(hours),
+            ));
+            history.insert(DataPoint::new(mild, now));
+            let stored = equilibrium(
+                room,
+                lagged_temperature(&history, now).ok_or_else(|| anyhow::anyhow!("missing weather"))?,
+            );
+            Ok(corner_temperature(room, mild, stored))
+        };
+        assert!(recovered(18)?.0 < recovered(1)?.0 - 0.8);
+        Ok(())
+    }
 
     #[test]
     fn calculates_inverse_distance_weighted_temperature() {

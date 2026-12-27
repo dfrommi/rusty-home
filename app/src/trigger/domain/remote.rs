@@ -17,6 +17,7 @@ pub enum RemoteTriggerTarget {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DualButtonPress {
     SingleOff,
     SingleOn,
@@ -25,6 +26,7 @@ pub enum DualButtonPress {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DimmerSwitchButtonPress {
     SingleOn,
     HoldOn,

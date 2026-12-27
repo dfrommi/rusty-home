@@ -119,6 +119,10 @@ mod duration_format {
     where
         S: Serializer,
     {
+        // iso8601_duration formats zero as "P", which its parser rejects on restore.
+        if duration.is_zero() {
+            return serializer.serialize_str("PT0S");
+        }
         let iso_duration = super::from_chrono_duration(duration);
         let iso_string = iso_duration.to_string();
         serializer.serialize_str(&iso_string)

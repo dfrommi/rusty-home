@@ -9,7 +9,7 @@ WITH presses AS (
     FROM user_trigger
     WHERE json_extract(trigger, '$.type') = 'remote'
       AND json_extract(trigger, '$.command') = 'bedframe_remote'
-      AND json_extract(trigger, '$.data') IN ('SingleOff', 'HoldOff')
+      AND json_extract(trigger, '$.data') IN ('single_off', 'hold_off', 'SingleOff', 'HoldOff')
 )
 INSERT INTO device_state (tag_id, value, timestamp_us)
 SELECT tag.id,

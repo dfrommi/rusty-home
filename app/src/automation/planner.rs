@@ -3,7 +3,7 @@ use anyhow::Result;
 use infrastructure::TraceContext;
 use tracing::Instrument;
 
-use crate::automation::{HomeAction, RuleEvaluationContext, RuleResult, context::ActionHistory};
+use crate::automation::{HomeAction, RuleEvaluationContext, RuleResult};
 use crate::command::{Command, CommandClient, CommandExecutionResult, CommandTarget};
 use crate::core::id::ExternalId;
 use crate::home_state::StateSnapshot;
@@ -28,7 +28,7 @@ pub async fn plan_for_home(
     snapshot: &StateSnapshot,
     command_client: &CommandClient,
     trigger_client: &TriggerClient,
-    plans: &mut [ResourcePlan],
+    plans: &[ResourcePlan],
 ) -> anyhow::Result<()> {
     if let Some(correlation_id) = snapshot.correlation_id() {
         TraceContext::current().link_to(correlation_id);
@@ -46,10 +46,9 @@ pub async fn plan_for_home(
     for ResourcePlan {
         target: resource,
         rules,
-        history,
     } in plans
     {
-        match process_resource(resource, rules, &context, history, command_client).await {
+        match process_resource(resource, rules, &context, command_client).await {
             Ok(result) => {
                 if result.executed {
                     TraceContext::current().set_ok();
@@ -77,11 +76,10 @@ async fn process_resource(
     resource: &CommandTarget,
     rules: &[HomeAction],
     context: &RuleEvaluationContext,
-    history: &mut ActionHistory,
     command_client: &CommandClient,
 ) -> Result<PlanResult> {
-    let decision = select_and_record(resource, rules, context, history)
-        .inspect_err(|error| TraceContext::current().set_error(error.to_string()))?;
+    let decision =
+        decide(resource, rules, context).inspect_err(|error| TraceContext::current().set_error(error.to_string()))?;
     let Some(decision) = decision else {
         return Ok(PlanResult::default());
     };
@@ -110,19 +108,6 @@ async fn process_resource(
         executed,
         trigger_id: decision.trigger_id,
     })
-}
-
-fn select_and_record(
-    resource: &CommandTarget,
-    rules: &[HomeAction],
-    context: &RuleEvaluationContext,
-    history: &mut ActionHistory,
-) -> Result<Option<Decision>> {
-    let decision = decide(resource, rules, &context.with_activations(history))?;
-    if let Some(winner) = &decision {
-        history.insert(winner.source.clone(), context.snapshot().timestamp());
-    }
-    Ok(decision)
 }
 
 pub fn decide(
@@ -163,10 +148,7 @@ pub fn decide(
 mod tests {
     use super::*;
     use crate::{
-        automation::{
-            action::{Dehumidify, FollowDefaultSetting},
-            resource_plans,
-        },
+        automation::action::{Dehumidify, FollowDefaultSetting},
         command::{PowerToggle, SetPowerTarget},
         core::timeseries::{DataFrame, DataPoint},
         home_state::{HomeStateId, HomeStateValue, RiskOfMould, StateCalculationResult},
@@ -185,13 +167,11 @@ mod tests {
             let data = HashMap::from([(HomeStateId::from(&value), DataFrame::new([DataPoint::new(value, t!(now))]))]);
             let snapshot = StateSnapshot::new(StateCalculationResult::new(t!(now), data));
             let ctx = RuleEvaluationContext::new(snapshot, vec![]);
-            let mut history = ActionHistory::new();
-            let decision = select_and_record(&target.clone().into(), &rules, &ctx, &mut history)?
+            let decision = decide(&target.clone().into(), &rules, &ctx)?
                 .ok_or_else(|| anyhow::anyhow!("Expected a dehumidifier command"))?;
             assert_eq!(decision.command, Command::SetPower(target.to_command(risk)));
-            assert_eq!(history.len(), 1);
             let winner = if risk { &rules[0] } else { &rules[1] };
-            assert_eq!(history.get(&winner.ext_id()), Some(&ctx.snapshot().timestamp()));
+            assert_eq!(decision.source, winner.ext_id());
         }
         Ok(())
     }
@@ -204,39 +184,7 @@ mod tests {
         .into();
         let rules = [Dehumidify::Bathroom.into(), FollowDefaultSetting::GlobalDefault.into()];
         let ctx = RuleEvaluationContext::new(StateSnapshot::default(), vec![]);
-        let mut history = ActionHistory::new();
-        assert!(select_and_record(&target, &rules, &ctx, &mut history).is_err());
-        assert!(history.is_empty());
-    }
-
-    #[test]
-    fn default_claim_is_visible_only_on_its_resource_in_the_next_run() -> Result<()> {
-        let mut plans = resource_plans();
-        let action: HomeAction = FollowDefaultSetting::GlobalDefault.into();
-        let first = RuleEvaluationContext::new(StateSnapshot::default(), vec![]);
-        let next = RuleEvaluationContext::new(StateSnapshot::default(), vec![]);
-        let mut defaults = plans.iter_mut().filter(|p| p.target.to_default_command().is_some());
-        let winner = defaults.next().unwrap();
-        let other = defaults.next().unwrap();
-        select_and_record(&winner.target, std::slice::from_ref(&action), &first, &mut winner.history)?;
-        assert_eq!(
-            next.with_activations(&winner.history).last_activation(&action),
-            Some(first.snapshot().timestamp())
-        );
-        assert_eq!(next.with_activations(&other.history).last_activation(&action), None);
-
-        let without_default = plans
-            .iter_mut()
-            .find(|p| p.target.to_default_command().is_none())
-            .unwrap();
-        select_and_record(
-            &without_default.target,
-            std::slice::from_ref(&action),
-            &first,
-            &mut without_default.history,
-        )?;
-        assert_eq!(next.with_activations(&without_default.history).last_activation(&action), None);
-        Ok(())
+        assert!(decide(&target, &rules, &ctx).is_err());
     }
 }
 

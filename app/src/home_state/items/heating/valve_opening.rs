@@ -26,7 +26,7 @@ impl DerivedStateProvider<ValveOpening, Percent> for ValveOpeningStateProvider {
                 ctx.device_state(crate::device_state::ValveOpeningLimit::Radiator(radiator))?
                     .value
             }
-            ValveOpening::Target(radiator) => return super::target_valve_opening::target_valve_opening(radiator, ctx),
+            ValveOpening::Target(radiator) => super::decision::target_opening(radiator, ctx)?,
             ValveOpening::BarelyWarm(radiator) => {
                 let radiator_temperatures = ctx.all_since(radiator.surface_temperature(), t!(3 hours ago))?;
                 let room_temperatures = ctx.all_since(radiator.room_temperature(), t!(3 hours ago))?;

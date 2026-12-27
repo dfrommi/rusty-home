@@ -83,12 +83,16 @@ pub(super) fn estimate(
         return min.opening;
     }
 
-    let fallback = match radiator {
+    let fallback = fallback(radiator);
+    tracing::debug!(%radiator, source="fallback", opening=%fallback, "No qualifying surface response");
+    fallback
+}
+
+pub(super) fn fallback(radiator: &Radiator) -> Percent {
+    match radiator {
         Radiator::LivingRoomBig | Radiator::LivingRoomSmall | Radiator::RoomOfRequirements | Radiator::Bathroom => {
             Percent(20.0)
         }
         Radiator::Bedroom | Radiator::Kitchen => Percent(8.0),
-    };
-    tracing::debug!(%radiator, source="fallback", opening=%fallback, "No qualifying surface response");
-    fallback
+    }
 }

@@ -46,3 +46,4 @@ mockito = { workspace = true }
 [build-dependencies]
 anyhow = { workspace = true }
 arch-lint = "=0.13.1"
+syn = { version = "2.0", features = ["full", "visit"] }

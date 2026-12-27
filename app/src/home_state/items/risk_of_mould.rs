@@ -1,15 +1,21 @@
 use crate::core::domain::Room;
 use crate::core::math::DataFrameStatsExt;
-use crate::core::time::DateTimeRange;
+use crate::core::time::{DateTimeRange, Duration};
 use crate::core::timeseries::interpolate::LinearInterpolator;
 use crate::core::unit::{DegreeCelsius, Percent};
 use crate::home_state::RelativeHumidity;
-use crate::home_state::Temperature;
 use crate::home_state::calc::{DerivedStateProvider, StateCalculationContext};
 use crate::t;
 use r#macro::{EnumVariants, Id};
 
 use super::dewpoint::DewPoint;
+use super::moisture::{AT_RISK_MARGIN, DewPointMargin, MoistureExposure};
+
+// Provisional intervention thresholds, not a prediction of mould growth.
+// Act before a roughly ten-hour wet night ends. Allow some drying beyond
+// 3 K, but do not keep requesting it all day after successful ventilation.
+const SUSTAINED_HOURS: i64 = 6;
+const RECOVERED_MARGIN: DegreeCelsius = DegreeCelsius(4.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumVariants, Id)]
 pub enum RiskOfMould {
@@ -52,45 +58,19 @@ impl RiskOfMouldStateProvider {
         Some(risk)
     }
 
-    // Bedroom mould risk via dewpoint margin against the estimated corner
-    // surface temperature.
-    //
-    // `margin = T_surface_corner − DewPoint_room`
-    //
-    // - `margin ≤ 0 K` → condensation on the wall
-    // - `margin ≈ 3 K` → ~80 % surface RH (DIN 4108-2 mould threshold)
-    // - `margin ≥ 5 K` → conservative safe zone (~70 % surface RH)
-    //
-    // TODO future improvements:
-    // - Use a longer averaging window in summer / shorter in winter.
-    // - Consider [`crate::home_state::TemperatureChange`] of the bedroom as
-    //   a leading indicator (falling room temp pulls the corner colder with
-    //   a small lag, so risk grows before the margin actually crosses).
-    // - Once `f_Rsi` is calibrated, tighten the threshold from 3.0 K toward
-    //   the more conservative 4.0-5.0 K range.
     fn calculate_bedroom(ctx: &StateCalculationContext) -> Option<bool> {
-        const MARGIN_THRESHOLD_K: f64 = 3.0;
-
-        let window = t!(3 hours ago);
-        let corner_temps = ctx.all_since(Temperature::BedroomCorner, window)?;
-        let bedroom_dewpoints = ctx.all_since(DewPoint::Room(Room::Bedroom), window)?;
-
-        let mean_corner = corner_temps.weighted_aged_mean(t!(1 hours), LinearInterpolator);
-        let mean_dewpoint = bedroom_dewpoints.weighted_aged_mean(t!(1 hours), LinearInterpolator);
-        let mean_margin = mean_corner - mean_dewpoint;
-
-        let risk = mean_margin < MARGIN_THRESHOLD_K;
-
-        tracing::trace!(
-            "Bedroom mould risk is {}. Corner temp mean: {:.2} °C, bedroom dewpoint mean: {:.2} °C, margin: {:.2} K, threshold: {:.1} K",
-            if risk { "high" } else { "low" },
-            mean_corner,
-            mean_dewpoint,
-            mean_margin,
-            MARGIN_THRESHOLD_K
-        );
-
-        Some(risk)
+        let id = RiskOfMould::Bedroom;
+        let margin = ctx.get(DewPointMargin::BedroomCorner)?.value;
+        let exposure = ctx.get(MoistureExposure::BedroomCorner)?.value;
+        let since = t!(now) - Duration::hours(SUSTAINED_HOURS);
+        let margins = ctx.all_since(DewPointMargin::BedroomCorner, since)?;
+        let short_history = margins.prev_or_at(since).is_none();
+        ctx.trace(id, "margin_k", margin);
+        ctx.trace(id, "exposure_hours", exposure.as_hours_f64());
+        ctx.trace(id, "sustained_hours", SUSTAINED_HOURS as f64);
+        ctx.trace(id, "recovered_margin_k", RECOVERED_MARGIN);
+        ctx.trace(id, "short_history", f64::from(short_history));
+        Some(bedroom_risk(margin, exposure, short_history))
     }
 
     fn get_reference_dewpoint(id: RiskOfMould, ctx: &StateCalculationContext) -> Option<DegreeCelsius> {
@@ -113,5 +93,37 @@ impl RiskOfMouldStateProvider {
         let ref_mean = ref_sum / ref_len as f64;
 
         Some(DegreeCelsius(ref_mean))
+    }
+}
+
+fn bedroom_risk(margin: DegreeCelsius, exposure: Duration, short_history: bool) -> bool {
+    // Until a full intervention interval is observable, don't assume the
+    // unrecorded part was dry. Condensation always warrants immediate action.
+    margin <= DegreeCelsius(0.0)
+        || (short_history && margin < AT_RISK_MARGIN)
+        || (exposure >= Duration::hours(SUSTAINED_HOURS) && margin < RECOVERED_MARGIN)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_brief_dips_but_not_condensation() {
+        assert!(!bedroom_risk(DegreeCelsius(2.5), t!(20 minutes), false));
+        assert!(bedroom_risk(DegreeCelsius(0.0), Duration::zero(), false));
+    }
+
+    #[test]
+    fn wet_night_allows_morning_drying_until_the_corner_recovers() {
+        assert!(bedroom_risk(DegreeCelsius(2.5), t!(10 hours), false));
+        assert!(bedroom_risk(DegreeCelsius(3.4), t!(10 hours), false));
+        assert!(!bedroom_risk(DegreeCelsius(4.5), t!(10 hours), false));
+    }
+
+    #[test]
+    fn startup_protects_a_wet_corner_but_does_not_assume_exposure() {
+        assert!(bedroom_risk(DegreeCelsius(2.5), Duration::zero(), true));
+        assert!(!bedroom_risk(DegreeCelsius(3.4), Duration::zero(), true));
     }
 }

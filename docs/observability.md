@@ -60,7 +60,7 @@ Discover current series with `gcx metrics labels -d bf2qorruxhon4d -l __name__`.
 The **Offline Devices** panel on the Smart Home Overview dashboard should use the stable series and filter disabled devices separately:
 `(device_last_seen_seconds / 86400) and on(item, source) (device_offline == 1) and on(item, source) (device_disabled == 0)`.
 
-`target_heating_mode_manual_temperature` records the requested temperature in °C only in manual mode. For queries, check `target_heating_mode{enum_variant="manual"} == 1` for the same zone. A previous temperature sample can remain visible after manual mode ends.
+`heating_control_mode_manual_temperature` records the requested temperature in °C only in manual mode. For queries, check `heating_control_mode{enum_variant="manual"} == 1` for the same zone. A previous temperature sample can remain visible after manual mode ends. Before the [heating cutover](home-state.md#sqlite-change-history), the corresponding prefix was `target_heating_mode`.
 
 ## Log Reference
 

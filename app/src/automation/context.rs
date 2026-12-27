@@ -1,6 +1,5 @@
-use super::HomeAction;
 use crate::{
-    core::{id::ExternalId, time::DateTime, timeseries::DataPoint},
+    core::{id::ExternalId, timeseries::DataPoint},
     home_state::{HomeStateId, HomeStateItem, StateSnapshot},
     trigger::{UserTriggerExecution, UserTriggerTarget},
 };
@@ -8,11 +7,8 @@ use anyhow::Result;
 use infrastructure::TraceContext;
 use std::collections::HashMap;
 
-pub type ActionHistory = HashMap<ExternalId, DateTime>;
-
 #[derive(Clone)]
 pub struct RuleEvaluationContext {
-    activations: ActionHistory,
     snapshot: StateSnapshot,
     active_triggers: HashMap<UserTriggerTarget, UserTriggerExecution>,
 }
@@ -25,21 +21,9 @@ impl RuleEvaluationContext {
             .collect();
 
         Self {
-            activations: HashMap::new(),
             snapshot,
             active_triggers: triggers_by_target,
         }
-    }
-
-    pub fn with_activations(&self, activations: &ActionHistory) -> Self {
-        Self {
-            activations: activations.clone(),
-            ..self.clone()
-        }
-    }
-
-    pub fn last_activation<A: Clone + Into<HomeAction>>(&self, action: &A) -> Option<DateTime> {
-        self.activations.get(&action.clone().into().ext_id()).copied()
     }
 
     pub fn snapshot(&self) -> &StateSnapshot {

@@ -1,12 +1,12 @@
 use super::{Rule, RuleEvaluationContext, RuleResult};
 use crate::{
     command::{ControlFan, Fan, PowerToggle, SetPower},
-    core::domain::{HeatingZone, Room, RoomWithWindow},
+    core::domain::{Room, RoomWithWindow},
     core::unit::{
         DegreeCelsius,
         FanSpeed::{High, Medium},
     },
-    home_state::{DewPoint, FanActivity, HeatingMode, RiskOfMould, TargetHeatingMode, Ventilation},
+    home_state::{DewPoint, FanActivity, Presence, RiskOfMould, Ventilation},
     t,
 };
 use anyhow::Result;
@@ -61,23 +61,28 @@ fn should_dehumidify_bedroom(ctx: &RuleEvaluationContext) -> Result<bool> {
     let current_outside_dewpoint = ctx.current(DewPoint::Outside)?;
     let current_dewpoint_diff = current_dewpoint - current_outside_dewpoint;
     let last_ventilation = ctx.current_dp(Ventilation::Room(RoomWithWindow::Bedroom))?.timestamp;
-    let sleep_mode = ctx.current(TargetHeatingMode::HeatingZone(HeatingZone::Bedroom))? == HeatingMode::Sleep;
+    // AtNight already blocks actual sleep. Keep the bedroom quiet before bed and
+    // before morning airing even if the heating is manually overridden.
+    let quiet_hours = (ctx.current(Presence::AtHomeDennis)? || ctx.current(Presence::AtHomeSabine)?)
+        && (t!(21:00 - 5:30).is_now()
+            || t!(5:20 - 12:30)
+                .active()
+                .is_some_and(|morning| !morning.contains(&last_ventilation)));
 
     TraceContext::current()
         .record("mould_risk", mould_risk.to_string())
         .record("dewpoint", current_dewpoint.to_string())
         .record("outside_dewpoint", current_outside_dewpoint.to_string())
         .record("dewpoint_diff", current_dewpoint_diff.to_string())
-        .record("sleep_mode", sleep_mode.to_string());
+        .record("quiet_hours", quiet_hours.to_string());
 
     if !mould_risk {
         tracing::info!("No bedroom mould risk; skipping dehumidification");
         return Ok(false);
     }
 
-    //TODO move to central blocker
-    if sleep_mode {
-        tracing::info!("Sleep mode active; skipping bedroom dehumidification");
+    if quiet_hours {
+        tracing::info!("Bedroom quiet hours; skipping bedroom dehumidification");
         return Ok(false);
     }
 

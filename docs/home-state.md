@@ -6,6 +6,8 @@
 
 Stored changes describe decisions under the logic deployed at the time. A restart does not recompute the past or fill downtime. The first point can predate collection. Preserve [persistent identities](architecture.md#persistent-identities) when renaming items.
 
+The Git tag `heating-scenarios-v1` marks the first version of the scenario controller, not its deployment time. For a database without a rollback, use the first `heating_control_mode` change as the start of the new controller's history. The tagged version recorded `heating_decision` as a single value. With separate `heating_action`, `heating_reason` and `valve_opening::target` series, compare the values in effect at the same time, not just rows with matching timestamps. Do not carry retired `target_heating_mode` or `valve_opening_adjustment` values forward or translate them to new scenarios. Split comparisons of bedroom corner temperature and mould risk at the same boundary: those series kept their names but changed models.
+
 ## Historical VictoriaMetrics backfill
 
 The one-time import used sample times, not original change times. The staging data is unsuitable for startup: rounded values, missing trigger IDs and retired variants prevent faithful reconstruction. Historical aliases may require `scripts/migrations/migrate_home_state_aliases.py`; stop the application and back up the database before migration.

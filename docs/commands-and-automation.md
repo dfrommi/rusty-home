@@ -2,7 +2,7 @@
 
 A rule winning priority expresses intent, not delivery. A higher-priority request still blocks lower priorities if the effect is already visible or a duplicate is suppressed. Treat rule order as a policy decision, especially around resident overrides and safety blocks.
 
-Activation history belongs to a rule **on one resource**. A shared rule can win for one radiator but not another. Restart loses that history; persisted commands cannot reconstruct wins that never required dispatch.
+A shared rule can win for one radiator but not another. Persisted commands cannot reconstruct wins that never required dispatch. In particular, a radiator decision is a request before the ventilation rule runs, not evidence that the valve opened.
 
 ## State classification and execution guards
 

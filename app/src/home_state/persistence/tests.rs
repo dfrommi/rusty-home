@@ -6,16 +6,16 @@ use crate::{
         timeseries::{DataFrame, DataPoint},
         unit::DegreeCelsius,
     },
-    home_state::{HeatingMode, StateCalculationResult, TargetHeatingMode, Temperature},
+    home_state::{ControlMode, HeatingControlMode, StateCalculationResult, Temperature},
     t,
 };
 
 fn snapshot(now: DateTime, changed: DateTime, temperature: f64, trigger: i64) -> StateSnapshot {
     let values = [
         HomeStateValue::Temperature(Temperature::Outside, DegreeCelsius(temperature)),
-        HomeStateValue::TargetHeatingMode(
-            TargetHeatingMode::HeatingZone(HeatingZone::Bedroom),
-            HeatingMode::Manual {
+        HomeStateValue::HeatingControlMode(
+            HeatingControlMode::HeatingZone(HeatingZone::Bedroom),
+            ControlMode::Manual {
                 temperature: DegreeCelsius(19.5),
                 trigger_id: trigger.into(),
             },
@@ -61,10 +61,42 @@ fn stores_complete_initial_snapshot_and_only_changes_across_restart() -> Result<
     assert_eq!(
         rows,
         [
-            (changed.unix_micros(), "Manual".into(), 19.5, 42),
-            (now.unix_micros(), "Manual".into(), 19.5, 43)
+            (changed.unix_micros(), "manual".into(), 19.5, 42),
+            (now.unix_micros(), "manual".into(), 19.5, 43)
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn retired_heating_modes_are_neither_rewritten_nor_used_as_new_control_modes() -> Result<()> {
+    let (_file, db) = crate::test_support::test_database()?;
+    let legacy = r#"{"mode":"Sleep"}"#;
+    {
+        let conn = db.for_writing()?;
+        conn.execute_batch(SCHEMA)?;
+        conn.execute(
+            "INSERT INTO home_state_tag(channel, name) VALUES ('target_heating_mode', 'heating_zone::bedroom')",
+            [],
+        )?;
+        conn.execute(
+            "INSERT INTO home_state(tag_id, timestamp_us, value) VALUES (last_insert_rowid(), ?1, ?2)",
+            params![t!(1 hours ago).unix_micros(), legacy],
+        )?;
+    }
+    let (mut history, restored) = HomeStateHistory::restore(db.clone(), t!(25 hours ago))?;
+    let mode = HeatingControlMode::HeatingZone(HeatingZone::Bedroom).into();
+    assert!(restored.get_latest(mode).is_none());
+    let now = t!(now);
+    history.record(&snapshot(now, now, 12.5, 42));
+    let (_, restarted) = HomeStateHistory::restore(db.clone(), t!(25 hours ago))?;
+    assert!(restarted.get_latest(mode).is_some());
+    let unchanged: String = db.for_reading()?.query_row(
+        "SELECT value FROM home_state s JOIN home_state_tag t ON s.tag_id=t.id WHERE channel='target_heating_mode'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(unchanged, legacy);
     Ok(())
 }
 
@@ -99,8 +131,9 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
             unit::{FanSpeed, RateOfChange},
         },
         home_state::{
-            AdjustmentDirection, CompletionTime, FanActivity, HeatingSetPoint, Presence, TemperatureChange,
-            ValveOpeningAdjustment,
+            BedroomScenario, CompletionTime, FanActivity, HeatingAction, HeatingReason, HeatingScenario,
+            HeatingSetPoint, MoistureExposure, PanelWarmth, PanelWarmthDemand, Presence, RadiatorAction,
+            RadiatorReason, Scenario, TemperatureChange,
         },
     };
     let db = Connection::open_in_memory()?;
@@ -115,17 +148,23 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
             TemperatureChange::Room(Room::Bedroom),
             RateOfChange::new(DegreeCelsius(-0.25), t!(15 minutes)),
         ),
-        HomeStateValue::TargetHeatingMode(
-            TargetHeatingMode::HeatingZone(zone),
-            HeatingMode::Off {
+        HomeStateValue::HeatingControlMode(
+            HeatingControlMode::HeatingZone(zone),
+            ControlMode::Off {
                 trigger_id: i64::MAX.into(),
             },
         ),
-        HomeStateValue::TargetHeatingMode(TargetHeatingMode::HeatingZone(zone), HeatingMode::Comfort),
-        HomeStateValue::ValveOpeningAdjustment(
-            ValveOpeningAdjustment::Combined(Radiator::Bedroom),
-            AdjustmentDirection::MustOff,
+        HomeStateValue::HeatingControlMode(HeatingControlMode::HeatingZone(zone), ControlMode::Auto),
+        HomeStateValue::HeatingScenario(
+            HeatingScenario::HeatingZone(zone),
+            Scenario::Bedroom(BedroomScenario::PreparingForBed),
         ),
+        HomeStateValue::PanelWarmthDemand(PanelWarmthDemand::HeatingZone(zone), PanelWarmth::Bedtime),
+        HomeStateValue::HeatingAction(HeatingAction::Radiator(Radiator::Bedroom), RadiatorAction::Start),
+        HomeStateValue::HeatingReason(HeatingReason::Radiator(Radiator::Bedroom), RadiatorReason::Bedtime),
+        HomeStateValue::MoistureExposure(MoistureExposure::BedroomCorner, t!(0 minutes)),
+        HomeStateValue::MoistureExposure(MoistureExposure::BedroomCorner, t!(135 minutes)),
+        HomeStateValue::MoistureExposure(MoistureExposure::BedroomCorner, t!(24 hours)),
         HomeStateValue::Presence(Presence::LivingRoomCouch, false),
         HomeStateValue::FanActivity(FanActivity::LivingRoomAirPurifier, FanSpeed::Medium),
         HomeStateValue::CompletionTime(
@@ -139,6 +178,15 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
         let decoded = id.deserialize(&mut serde_json::Deserializer::from_str(&stored))?;
         assert_eq!(decoded, original);
         let json = serde_json::from_str::<serde_json::Value>(&stored)?;
+        // The Parquet exporter handles scalar columns and one level of object fields.
+        if let Some(fields) = json.as_object() {
+            assert!(
+                fields
+                    .values()
+                    .all(|v| v.is_boolean() || v.is_number() || v.is_string()),
+                "{json}"
+            );
+        }
         match decoded {
             HomeStateValue::TemperatureChange(..) => {
                 assert_eq!(json, serde_json::json!({"per_hour":-1.0}))
@@ -150,6 +198,12 @@ fn sqlite_round_trip_preserves_values_and_flat_fields() -> Result<()> {
                 );
             }
             HomeStateValue::HeatingSetPoint(..) => assert_eq!(json, serde_json::json!({"min":19.1,"max":19.5})),
+            HomeStateValue::HeatingScenario(..) => {
+                assert_eq!(json, serde_json::json!({"room":"bedroom","scenario":"preparing_for_bed"}))
+            }
+            HomeStateValue::PanelWarmthDemand(..) => assert_eq!(json, "bedtime"),
+            HomeStateValue::HeatingAction(..) => assert_eq!(json, "start"),
+            HomeStateValue::HeatingReason(..) => assert_eq!(json, "bedtime"),
             HomeStateValue::Presence(..) => assert_eq!(json, false),
             HomeStateValue::FanActivity(..) => assert_eq!(json, "medium"),
             _ => (),
@@ -202,7 +256,7 @@ fn restores_active_point_and_ordered_changes_with_last_write_winning_ties() -> R
             HomeStateValue::Temperature(Temperature::Outside, DegreeCelsius(v))
         ))
     );
-    let mode = TargetHeatingMode::HeatingZone(HeatingZone::Bedroom).into();
+    let mode = HeatingControlMode::HeatingZone(HeatingZone::Bedroom).into();
     assert_eq!(restored.get_latest(mode).unwrap().timestamp.unix_micros(), old.unix_micros());
     Ok(())
 }

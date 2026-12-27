@@ -1,5 +1,5 @@
 use super::{Accessory, HomekitCommand};
-use crate::home_state::{HeatingActive, HeatingMode, HeatingSetPoint, HomeStateValue, TargetHeatingMode};
+use crate::home_state::{ControlMode, HeatingActive, HeatingControlMode, HeatingSetPoint, HomeStateValue};
 use crate::trigger::{HeatingRequest, UserTrigger};
 use crate::{
     core::domain::HeatingZone,
@@ -56,11 +56,11 @@ impl Accessory for Thermostat {
                 self.set_point = Some(*value.to());
                 events.push(self.event(HomekitCharacteristic::TargetTemperature, serde_json::json!(value.to().0)));
             }
-            HomeStateValue::TargetHeatingMode(TargetHeatingMode::HeatingZone(zone), mode) if *zone == self.zone => {
+            HomeStateValue::HeatingControlMode(HeatingControlMode::HeatingZone(zone), mode) if *zone == self.zone => {
                 let state = match mode {
-                    HeatingMode::Off { .. } => 0,
-                    HeatingMode::Manual { .. } => 1,
-                    HeatingMode::Comfort | HeatingMode::Sleep | HeatingMode::EnergySaving | HeatingMode::Away => 3,
+                    ControlMode::Off { .. } => 0,
+                    ControlMode::Manual { .. } => 1,
+                    ControlMode::Auto => 3,
                 };
                 events.push(self.event(HomekitCharacteristic::TargetHeatingCoolingState, serde_json::json!(state)));
             }
@@ -174,9 +174,9 @@ mod tests {
     fn cycling_off_only_changes_activity_and_heat_reuses_the_zone_target() {
         let zone = HeatingZone::LivingRoom;
         let mut thermostat = Thermostat::new("Test", zone);
-        let mode = thermostat.export_state(&HomeStateValue::TargetHeatingMode(
-            TargetHeatingMode::HeatingZone(zone),
-            HeatingMode::Comfort,
+        let mode = thermostat.export_state(&HomeStateValue::HeatingControlMode(
+            HeatingControlMode::HeatingZone(zone),
+            ControlMode::Auto,
         ));
         assert!(
             mode.iter()
@@ -222,22 +222,22 @@ mod tests {
         let mut thermostat = Thermostat::new("Test", zone);
         for (mode, expected) in [
             (
-                HeatingMode::Off {
+                ControlMode::Off {
                     trigger_id: 1_i64.into(),
                 },
                 0,
             ),
             (
-                HeatingMode::Manual {
+                ControlMode::Manual {
                     temperature: DegreeCelsius(21.0),
                     trigger_id: 2_i64.into(),
                 },
                 1,
             ),
-            (HeatingMode::Sleep, 3),
+            (ControlMode::Auto, 3),
         ] {
-            let events =
-                thermostat.export_state(&HomeStateValue::TargetHeatingMode(TargetHeatingMode::HeatingZone(zone), mode));
+            let events = thermostat
+                .export_state(&HomeStateValue::HeatingControlMode(HeatingControlMode::HeatingZone(zone), mode));
             assert!(
                 events.iter().any(
                     |event| event.target == thermostat.target(TargetHeatingCoolingState) && event.value == expected

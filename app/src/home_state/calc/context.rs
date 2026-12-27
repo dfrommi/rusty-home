@@ -26,6 +26,7 @@ pub struct StateCalculationContext {
     device_state_client: DeviceStateClient,
     trigger_client: TriggerClient,
     current: Cache<HomeStateId, DataPoint<HomeStateValue>>,
+    pub(in crate::home_state) heating: crate::home_state::items::HeatingCalculations,
     prev: StateCalculationResult,
     trace_contexts: HashMap<String, TraceContext>,
 }
@@ -59,6 +60,7 @@ impl StateCalculationContext {
             device_state_client,
             trigger_client,
             current: Cache::new(HomeStateId::variants().len() as u64),
+            heating: Default::default(),
             prev: previous,
             trace_contexts,
         }

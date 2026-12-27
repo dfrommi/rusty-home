@@ -37,10 +37,7 @@ invalidated by the dehumidifier's air drift), so the surface temperature is deri
 T_surface = T_outside + f_Rsi · (T_room − T_outside)      (ISO 13788 / DIN 4108-2)
 ```
 
-- `f_Rsi = 0.55` currently — conservative estimate for an old-building exterior corner.
-  New-building code minimum is 0.7; old-building corners are typically 0.55–0.65.
-- Calibration TODO: one-off IR thermometer reading on a cold day via
-  `f_Rsi = (T_surface − T_outside) / (T_room − T_outside)`.
+This gives an equilibrium estimate. Two bedroom IR readings on 26–27 December 2026 (corner/room/outside in °C: 14.3/16.66/6 and 14.5/17.27/5) imply `f_Rsi ≈ 0.78`, rather than the earlier assumption of 0.55. Neither reading tests prolonged frost. The corner stayed within 0.2 K of its pre-airing temperature during airing and drying. Treat the stored-heat contribution and response time as provisional, not measured properties of this wall or any other room.
 
 ### 3-Kelvin rule / DIN 4108-2
 
@@ -48,9 +45,11 @@ T_surface = T_outside + f_Rsi · (T_room − T_outside)      (ISO 13788 / DIN 41
 margin = T_surface_corner − DewPoint_room
 ```
 
-- `margin ≤ 0 K` → condensation on the wall
-- `margin ≈ 3 K` → ~80 % surface RH (DIN 4108-2 mould threshold, >12 h/day)
-- `margin ≥ 5 K` → conservative safe zone (~70 % surface RH)
+- `margin ≤ 0 K` → possible condensation; do not wait for prolonged exposure
+- `margin ≈ 3 K` → roughly 80 % surface RH; duration matters
+- `margin ≥ 5 K` → conservative dry zone (roughly 70 % surface RH)
+
+The bedroom risk flag is an intervention threshold, not a diagnosis of mould. On 27 December the dew point fell from 12.49 to 10.73 °C after airing and to 9.99 °C after drying, without radiator heat. A wet night can justify continued drying after the corner has cleared 3 K, without also justifying a higher heating floor.
 
 The bathroom question is whether a shower has made the room unusually moist compared with the rest of the apartment. The bedroom question is whether the cold corner stays near condensation. A transient shower peak and prolonged exposure of a thermal bridge call for different averaging periods.
 

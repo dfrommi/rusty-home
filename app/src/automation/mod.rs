@@ -34,9 +34,9 @@ impl AutomationModule {
     }
 
     pub async fn run(self) {
-        let mut plans = resource_plans();
+        let plans = resource_plans();
         run_plans(self.home_state.into_snapshots(), async move |snapshot| {
-            if let Err(error) = plan_for_home(&snapshot, &self.command_client, &self.trigger_client, &mut plans).await {
+            if let Err(error) = plan_for_home(&snapshot, &self.command_client, &self.trigger_client, &plans).await {
                 tracing::error!("Error during planning: {:?}", error);
             }
         })

@@ -1,7 +1,7 @@
 use crate::automation::action::{
     AutoTurnOff, BlockAutomation, Dehumidify, FollowDefaultSetting, FollowTargetHeatingDemand, HomeAction,
-    InformDeviceState, InformWindowOpen, InitializeHeating, PauseHeatingForVentilation, PurifyAir, RemoteTurnOff,
-    UserTriggerAction, VacationCountdown,
+    InformDeviceState, InformWindowOpen, PauseHeatingForVentilation, PurifyAir, RemoteTurnOff, UserTriggerAction,
+    VacationCountdown,
 };
 use crate::command::{
     BuzzDoorTarget, CommandTarget, ControlFanTarget, Display, EnergySavingDevice, Fan, NotificationLight, PowerToggle,
@@ -15,7 +15,6 @@ use crate::trigger::{Door, OnOffDevice};
 pub struct ResourcePlan {
     pub target: CommandTarget,
     pub rules: Vec<HomeAction>,
-    pub history: super::context::ActionHistory,
 }
 
 /// Single source of truth: what controls each device and in what order.
@@ -143,11 +142,7 @@ pub fn resource_plans() -> Vec<ResourcePlan> {
         .into_iter()
         .map(|(target, mut rules)| {
             rules.push(FollowDefaultSetting::GlobalDefault.into());
-            ResourcePlan {
-                target,
-                rules,
-                history: Default::default(),
-            }
+            ResourcePlan { target, rules }
         })
         .collect()
 }
@@ -157,7 +152,6 @@ fn heating_plan(radiator: Radiator) -> (CommandTarget, Vec<HomeAction>) {
         SetHeatingTarget { device: radiator }.into(),
         vec![
             PauseHeatingForVentilation::new(radiator).into(),
-            InitializeHeating::OnModeChange(radiator).into(),
             FollowTargetHeatingDemand::new(radiator).into(),
         ],
     )
@@ -182,7 +176,6 @@ mod tests {
                 rules.as_slice(),
                 [
                     HomeAction::PauseHeatingForVentilation(_),
-                    HomeAction::InitializeHeating(_),
                     HomeAction::FollowTargetHeatingDemand(_),
                     HomeAction::FollowDefaultSetting(_),
                 ]

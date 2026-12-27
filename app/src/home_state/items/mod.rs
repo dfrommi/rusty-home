@@ -8,6 +8,7 @@ mod fan_activity;
 mod felt_temperature;
 mod heating;
 mod is_running;
+mod moisture;
 mod occupancy;
 mod opened;
 mod particulate_matter;
@@ -32,6 +33,7 @@ pub use fan_activity::*;
 pub use felt_temperature::FeltTemperature;
 pub use heating::*;
 pub use is_running::IsRunning;
+pub use moisture::{DewPointMargin, MoistureExposure};
 pub use occupancy::Occupancy;
 pub use opened::Opened;
 pub use particulate_matter::ParticulateMatter;
@@ -45,7 +47,7 @@ pub use temperature_change::TemperatureChange;
 pub use ventilation::Ventilation;
 
 use crate::core::range::Range;
-use crate::core::time::DateTime;
+use crate::core::time::{DateTime, Duration};
 use crate::core::unit::*;
 use crate::home_state::calc::DerivedStateProvider;
 use crate::home_state::calc::StateCalculationContext;
@@ -68,10 +70,13 @@ pub enum HomeStateValue {
     Resident(Resident, bool),
     RiskOfMould(RiskOfMould, bool),
     Ventilation(Ventilation, bool),
-    HeatingPermitted(HeatingPermitted, bool),
-    HeatingRequired(HeatingRequired, bool),
-    ValveOpeningAdjustment(ValveOpeningAdjustment, AdjustmentDirection),
-    TargetHeatingMode(TargetHeatingMode, HeatingMode),
+    DewPointMargin(DewPointMargin, DegreeCelsius),
+    MoistureExposure(MoistureExposure, Duration),
+    HeatingControlMode(HeatingControlMode, ControlMode),
+    HeatingScenario(HeatingScenario, Scenario),
+    PanelWarmthDemand(PanelWarmthDemand, PanelWarmth),
+    HeatingAction(HeatingAction, RadiatorAction),
+    HeatingReason(HeatingReason, RadiatorReason),
     HeatingActive(HeatingActive, bool),
 
     EnergySaving(EnergySaving, bool),
@@ -138,9 +143,27 @@ impl DerivedStateProvider<HomeStateId, HomeStateValue> for HomeStateDerivedState
             HomeStateId::RiskOfMould(id) => risk_of_mould::RiskOfMouldStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::RiskOfMould(id, value)),
-            HomeStateId::TargetHeatingMode(id) => heating::target_heating_mode::TargetHeatingModeStateProvider
+            HomeStateId::DewPointMargin(id) => moisture::DewPointMarginStateProvider
                 .calculate_current(id, ctx)
-                .map(|value| HomeStateValue::TargetHeatingMode(id, value)),
+                .map(|value| HomeStateValue::DewPointMargin(id, value)),
+            HomeStateId::MoistureExposure(id) => moisture::MoistureExposureStateProvider
+                .calculate_current(id, ctx)
+                .map(|value| HomeStateValue::MoistureExposure(id, value)),
+            HomeStateId::HeatingControlMode(id) => heating::scenario::HeatingControlModeStateProvider
+                .calculate_current(id, ctx)
+                .map(|value| HomeStateValue::HeatingControlMode(id, value)),
+            HomeStateId::HeatingScenario(id) => heating::scenario::HeatingScenarioStateProvider
+                .calculate_current(id, ctx)
+                .map(|value| HomeStateValue::HeatingScenario(id, value)),
+            HomeStateId::PanelWarmthDemand(id) => heating::demand::PanelWarmthDemandStateProvider
+                .calculate_current(id, ctx)
+                .map(|value| HomeStateValue::PanelWarmthDemand(id, value)),
+            HomeStateId::HeatingAction(id) => heating::decision::HeatingDecisionStateProvider
+                .calculate_current(id, ctx)
+                .map(|value| HomeStateValue::HeatingAction(id, value)),
+            HomeStateId::HeatingReason(id) => heating::decision::HeatingDecisionStateProvider
+                .calculate_current(id, ctx)
+                .map(|value| HomeStateValue::HeatingReason(id, value)),
             HomeStateId::EnergySaving(id) => energy_saving::EnergySavingStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::EnergySaving(id, value)),
@@ -174,17 +197,6 @@ impl DerivedStateProvider<HomeStateId, HomeStateValue> for HomeStateDerivedState
             HomeStateId::ThermostatSetPoint(id) => heating::heating_set_point::ThermostatSetPointStateProvider
                 .calculate_current(id, ctx)
                 .map(|value| HomeStateValue::ThermostatSetPoint(id, value)),
-            HomeStateId::HeatingPermitted(id) => heating::cycle_control::HeatingPermittedStateProvider
-                .calculate_current(id, ctx)
-                .map(|value| HomeStateValue::HeatingPermitted(id, value)),
-            HomeStateId::HeatingRequired(id) => heating::cycle_control::HeatingRequiredStateProvider
-                .calculate_current(id, ctx)
-                .map(|value| HomeStateValue::HeatingRequired(id, value)),
-            HomeStateId::ValveOpeningAdjustment(id) => {
-                heating::valve_opening_adjustment::ValveOpeningAdjustmentStateProvider
-                    .calculate_current(id, ctx)
-                    .map(|value| HomeStateValue::ValveOpeningAdjustment(id, value))
-            }
         }
     }
 }

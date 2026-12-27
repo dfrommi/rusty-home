@@ -1,6 +1,6 @@
 use crate::{
     core::timeseries::DataPoint,
-    home_state::{HeatingMode, HomeStateId, HomeStateValue},
+    home_state::{ControlMode, HomeStateId, HomeStateValue, PanelWarmth, RadiatorAction, RadiatorReason, Scenario},
     observability::domain::{Metric, MetricId, MetricLabel},
     t,
 };
@@ -34,9 +34,13 @@ pub fn to_metrics(dp: DataPoint<HomeStateValue>) -> Vec<Metric> {
         HomeStateValue::EnergySaving(_, v) => default_with(v.into()),
         HomeStateValue::FanActivity(_, v) => default_with(super::fan_speed_metric(v)),
         HomeStateValue::ValveOpening(_, v) => default_with(f64::from(&v)),
-        HomeStateValue::HeatingActive(_, v)
-        | HomeStateValue::HeatingPermitted(_, v)
-        | HomeStateValue::HeatingRequired(_, v) => default_with(v.into()),
+        HomeStateValue::HeatingActive(_, v) => default_with(v.into()),
+        HomeStateValue::DewPointMargin(_, v) => default_with(v.into()),
+        HomeStateValue::MoistureExposure(_, v) => vec![Metric {
+            id: metric_id(&home_state_id, "minutes", vec![]),
+            timestamp,
+            value: v.as_minutes_f64(),
+        }],
         HomeStateValue::PowerAvailable(_, v) => default_with(v.into()),
         HomeStateValue::Presence(_, v) => default_with(v.into()),
         HomeStateValue::RelativeHumidity(_, v) => default_with(f64::from(&v)),
@@ -69,28 +73,24 @@ pub fn to_metrics(dp: DataPoint<HomeStateValue>) -> Vec<Metric> {
         })
         .collect(),
 
-        HomeStateValue::ValveOpeningAdjustment(_, v) => {
-            use crate::home_state::AdjustmentDirection::*;
-            let value = match v {
-                MustIncrease => 2.0,
-                ShouldIncrease => 1.0,
-                MustDecrease => -2.0,
-                ShouldDecrease => -1.0,
-                MustOff => -4.0,
-                Hold => 0.0,
-            };
-
-            default_with(value)
+        HomeStateValue::HeatingScenario(_, v) => {
+            use crate::home_state::{BedroomScenario, KitchenScenario, LivingRoomScenario, OfficeScenario};
+            match v {
+                Scenario::Bedroom(s) => variants(&home_state_id, timestamp, s, BedroomScenario::variants()),
+                Scenario::LivingRoom(s) => variants(&home_state_id, timestamp, s, LivingRoomScenario::variants()),
+                Scenario::Kitchen(s) => variants(&home_state_id, timestamp, s, KitchenScenario::variants()),
+                Scenario::Office(s) => variants(&home_state_id, timestamp, s, OfficeScenario::variants()),
+                Scenario::Bathroom => variants(&home_state_id, timestamp, v, &[Scenario::Bathroom]),
+            }
         }
-        HomeStateValue::TargetHeatingMode(_, v) => {
-            //::variants not possible because of manual parameters
-            let modes_and_values = vec![
-                ("energy_saving", v == HeatingMode::EnergySaving),
-                ("comfort", v == HeatingMode::Comfort),
-                ("sleep", v == HeatingMode::Sleep),
-                ("away", v == HeatingMode::Away),
-                ("manual", matches!(v, HeatingMode::Manual { .. })),
-                ("off", matches!(v, HeatingMode::Off { .. })),
+        HomeStateValue::PanelWarmthDemand(_, v) => variants(&home_state_id, timestamp, v, PanelWarmth::variants()),
+        HomeStateValue::HeatingAction(_, v) => variants(&home_state_id, timestamp, v, RadiatorAction::variants()),
+        HomeStateValue::HeatingReason(_, v) => variants(&home_state_id, timestamp, v, RadiatorReason::variants()),
+        HomeStateValue::HeatingControlMode(_, v) => {
+            let modes_and_values = [
+                ("auto", v == ControlMode::Auto),
+                ("manual", matches!(v, ControlMode::Manual { .. })),
+                ("off", matches!(v, ControlMode::Off { .. })),
             ];
 
             let mut metrics: Vec<_> = modes_and_values
@@ -101,7 +101,7 @@ pub fn to_metrics(dp: DataPoint<HomeStateValue>) -> Vec<Metric> {
                     value: if value { 1.0 } else { 0.0 },
                 })
                 .collect();
-            if let HeatingMode::Manual { temperature, .. } = v {
+            if let ControlMode::Manual { temperature, .. } = v {
                 metrics.push(Metric {
                     id: metric_id(&home_state_id, "manual_temperature", vec![]),
                     timestamp,
@@ -111,6 +111,22 @@ pub fn to_metrics(dp: DataPoint<HomeStateValue>) -> Vec<Metric> {
             metrics
         }
     }
+}
+
+// Emit zero for inactive values so the previous scenario or reason does not linger.
+fn variants<T: std::fmt::Debug + Eq>(
+    id: &HomeStateId,
+    timestamp: crate::core::time::DateTime,
+    active: T,
+    all: &[T],
+) -> Vec<Metric> {
+    all.iter()
+        .map(|variant| Metric {
+            id: metric_id(id, "", vec![MetricLabel::EnumVariant(format!("{variant:?}"))]),
+            timestamp,
+            value: f64::from(variant == &active),
+        })
+        .collect()
 }
 
 fn metric_id(state: &HomeStateId, suffix: &str, extra_tags: Vec<MetricLabel>) -> MetricId {
@@ -153,25 +169,25 @@ mod tests {
     fn exports_manual_temperature_only_during_manual_mode() {
         use crate::{
             core::{domain::HeatingZone, unit::DegreeCelsius},
-            home_state::TargetHeatingMode,
+            home_state::HeatingControlMode,
         };
         let metrics = |mode| {
             to_metrics(DataPoint::new(
-                HomeStateValue::TargetHeatingMode(TargetHeatingMode::HeatingZone(HeatingZone::Bedroom), mode),
+                HomeStateValue::HeatingControlMode(HeatingControlMode::HeatingZone(HeatingZone::Bedroom), mode),
                 t!(now),
             ))
         };
-        let manual = metrics(HeatingMode::Manual {
+        let manual = metrics(ControlMode::Manual {
             temperature: DegreeCelsius(20.5),
             trigger_id: 42.into(),
         });
-        let automatic = metrics(HeatingMode::Comfort);
-        assert_eq!(automatic.len(), 6);
-        assert_eq!(manual.len(), 7);
-        assert_eq!(manual[6].id.name, "target_heating_mode_manual_temperature");
-        assert_eq!(manual[6].value, 20.5);
+        let automatic = metrics(ControlMode::Auto);
+        assert_eq!(automatic.len(), 3);
+        assert_eq!(manual.len(), 4);
+        assert_eq!(manual[3].id.name, "heating_control_mode_manual_temperature");
+        assert_eq!(manual[3].value, 20.5);
         assert!(
-            manual[6]
+            manual[3]
                 .id
                 .labels
                 .contains(&MetricLabel::Variant("heating_zone::bedroom".into()))

@@ -5,15 +5,16 @@ use crate::{
     core::{range::Range, unit::DegreeCelsius},
 };
 
+use super::demand::{band, building_protection, comfort_demand, with_protection};
 use crate::home_state::{
-    HeatingMode, TargetHeatingMode,
+    ControlMode, HeatingControlMode,
     calc::{DerivedStateProvider, StateCalculationContext},
 };
 
-use crate::t;
-
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, EnumVariants, Id)]
 pub enum HeatingSetPoint {
+    Comfort(HeatingZone),
+    BuildingProtection(HeatingZone),
     HeatingZone(HeatingZone),
     // Retain per-radiator target series for monitoring.
     Radiator(Radiator),
@@ -24,14 +25,16 @@ pub struct HeatingSetPointStateProvider;
 impl DerivedStateProvider<HeatingSetPoint, Range<DegreeCelsius>> for HeatingSetPointStateProvider {
     fn calculate_current(&self, id: HeatingSetPoint, ctx: &StateCalculationContext) -> Option<Range<DegreeCelsius>> {
         match id {
-            HeatingSetPoint::HeatingZone(zone) => {
-                let id = TargetHeatingMode::HeatingZone(zone);
-                let mode = match ctx.get(id)?.value {
-                    HeatingMode::Off { .. } => super::target_heating_mode::automatic_mode(id, ctx)?,
-                    mode => mode,
-                };
-                setpoint_for_mode(zone, &mode)
-            }
+            HeatingSetPoint::Comfort(zone) => Some(comfort_demand(zone, ctx)?.air.clone()),
+            HeatingSetPoint::BuildingProtection(zone) => Some(building_protection(zone, ctx)),
+            HeatingSetPoint::HeatingZone(zone) => match ctx.get(HeatingControlMode::HeatingZone(zone))?.value {
+                ControlMode::Manual { temperature, .. } => Some(band(temperature.0 - 0.4, temperature.0)),
+                // Off inhibits the controller, not the displayed automatic target.
+                ControlMode::Auto | ControlMode::Off { .. } => Some(with_protection(
+                    ctx.get(HeatingSetPoint::Comfort(zone))?.value,
+                    ctx.get(HeatingSetPoint::BuildingProtection(zone))?.value,
+                )),
+            },
             HeatingSetPoint::Radiator(radiator) => ctx
                 .get(HeatingSetPoint::HeatingZone(radiator.heating_zone()))
                 .map(|dp| dp.value),
@@ -58,47 +61,4 @@ impl DerivedStateProvider<ThermostatSetPoint, Range<DegreeCelsius>> for Thermost
             (None, None) => None,
         }
     }
-}
-
-fn setpoint_for_mode(zone: HeatingZone, mode: &HeatingMode) -> Option<Range<DegreeCelsius>> {
-    use HeatingMode::*;
-    use HeatingZone::*;
-
-    //TODO make more elaborate, detect need for heat better
-    let now = t!(now);
-    let is_warmish_outside = (3..=9).contains(&now.month()) && (now.time().is_between(t!(7:00), t!(21:00)));
-
-    let t = match (zone, mode) {
-        (_, Off { .. }) => return None,
-        (_, Manual { temperature: t, .. }) => t.0,
-
-        (_, _) if is_warmish_outside => 15.0,
-        (LivingRoom, Away) => 17.0,
-        (LivingRoom, Sleep) => 18.5,
-        (LivingRoom, EnergySaving) => 19.0,
-        (LivingRoom, Comfort) => 20.0,
-        (RoomOfRequirements, Away) => 16.0,
-        (RoomOfRequirements, Sleep) => 17.0,
-        (RoomOfRequirements, EnergySaving) => 18.0,
-        (RoomOfRequirements, Comfort) => 19.0,
-        (Bedroom, Away) => 16.5,
-        (Bedroom, Sleep) => 18.0,
-        (Bedroom, EnergySaving) => 17.5,
-        (Bedroom, Comfort) => 19.0,
-        (Kitchen, Away) => 16.0,
-        (Kitchen, Sleep) => 16.5,
-        (Kitchen, EnergySaving) => 17.0,
-        (Kitchen, Comfort) => 18.0,
-        (Bathroom, _) => 15.0,
-    };
-
-    //range: 0.2 - 1.0 with 0.2 increments
-    let offset = match (zone, mode) {
-        (_, Off { .. }) => return None,
-        (Bedroom, Sleep) => 0.8,
-        (_, Comfort) | (_, Manual { .. }) => 0.4,
-        (_, EnergySaving) | (_, Sleep) | (_, Away) => 1.0,
-    };
-
-    Some(Range::new(DegreeCelsius(t), DegreeCelsius(t - offset)))
 }

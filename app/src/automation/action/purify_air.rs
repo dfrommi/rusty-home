@@ -4,11 +4,11 @@ use super::{Rule, RuleEvaluationContext, RuleResult};
 use crate::{
     command::{Command, ControlFan, Fan, PowerToggle, SetPower},
     core::{
-        domain::{HeatingZone, RoomWithWindow},
+        domain::RoomWithWindow,
         timeseries::DataPoint,
         unit::{FanSpeed, Probability},
     },
-    home_state::{HeatingMode, Occupancy, TargetHeatingMode, Ventilation},
+    home_state::{Occupancy, Presence, Ventilation},
     t,
 };
 
@@ -27,7 +27,7 @@ impl Rule for PurifyAir {
                     .map(Command::from)
             }
             PurifyAir::BedroomSleepPreparation => {
-                decide_bedroom_sleep(ctx.current_dp(TargetHeatingMode::HeatingZone(HeatingZone::Bedroom))?)
+                decide_bedroom_sleep(ctx.current(Presence::AtHomeDennis)? || ctx.current(Presence::AtHomeSabine)?)
                     .map(Command::from)
             }
             PurifyAir::LivingRoom => decide_living_room(
@@ -60,18 +60,11 @@ fn decide_bedroom_after_ventilation(ventilation: DataPoint<bool>) -> Option<SetP
     None
 }
 
-fn decide_bedroom_sleep(heating_mode: DataPoint<HeatingMode>) -> Option<SetPower> {
-    if heating_mode.value != HeatingMode::Sleep {
-        tracing::info!("Bedroom heating is not entering sleep mode; skipping air purification");
+// Keep the evening preparation window independent of heating overrides and cycles.
+fn decide_bedroom_sleep(at_home: bool) -> Option<SetPower> {
+    if !at_home || !t!(21:00 - 21:15).is_now() {
         return None;
     }
-
-    if heating_mode.timestamp.elapsed() >= t!(15 minutes) {
-        tracing::info!("Bedroom heating entered sleep mode more than 15 minutes ago; skipping air purification");
-        return None;
-    }
-
-    tracing::info!("Bedroom heating entered sleep mode less than 15 minutes ago; turning on air purification");
     Some(SetPower {
         device: PowerToggle::BedroomAirPurifier,
         power_on: true,
@@ -143,10 +136,6 @@ mod tests {
         DataPoint::new(false, minutes_ago(mins_ago))
     }
 
-    fn heating_mode(mode: HeatingMode, mins_ago: u64) -> DataPoint<HeatingMode> {
-        DataPoint::new(mode, minutes_ago(mins_ago))
-    }
-
     fn expected_command(speed: FanSpeed) -> ControlFan {
         ControlFan {
             device: Fan::LivingRoomAirPurifier,
@@ -174,29 +163,25 @@ mod tests {
         assert!(decide_bedroom_after_ventilation(ventilation_ended(50)).is_none());
     }
 
-    // ── bedroom sleep mode ────────────────────────────────────────────────────
-
-    #[test]
-    fn bedroom_sleep_mode_started_recently_turns_on_purifier() {
-        let result = decide_bedroom_sleep(heating_mode(HeatingMode::Sleep, 10));
-
-        assert_eq!(
-            result,
-            Some(SetPower {
-                device: PowerToggle::BedroomAirPurifier,
-                power_on: true,
+    #[tokio::test]
+    async fn bedroom_evening_purification_only_runs_for_fifteen_minutes_when_home() {
+        DateTime::from_static_iso("2026-01-01T20:10:00Z")
+            .eval_timeshifted(async {
+                assert_eq!(
+                    decide_bedroom_sleep(true),
+                    Some(SetPower {
+                        device: PowerToggle::BedroomAirPurifier,
+                        power_on: true,
+                    })
+                );
+                assert!(decide_bedroom_sleep(false).is_none());
             })
-        );
-    }
-
-    #[test]
-    fn bedroom_sleep_mode_started_more_than_15_minutes_ago_skips_purification() {
-        assert!(decide_bedroom_sleep(heating_mode(HeatingMode::Sleep, 16)).is_none());
-    }
-
-    #[test]
-    fn bedroom_non_sleep_heating_mode_skips_purification() {
-        assert!(decide_bedroom_sleep(heating_mode(HeatingMode::EnergySaving, 1)).is_none());
+            .await;
+        DateTime::from_static_iso("2026-01-01T20:16:00Z")
+            .eval_timeshifted(async {
+                assert!(decide_bedroom_sleep(true).is_none());
+            })
+            .await;
     }
 
     // ── speed_for_couch_occupancy ─────────────────────────────────────────────

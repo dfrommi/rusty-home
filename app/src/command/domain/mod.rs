@@ -234,8 +234,11 @@ mod test {
     #[test]
     fn notification_targets_have_clear_ids_and_display() {
         let display = CommandTarget::Display(Display::Vacation);
-        assert_eq!(display.to_string(), "Display[Test]");
-        assert_eq!(display.to_default_command().unwrap().display_parts().target, "Display[Test]");
+        assert_eq!(display.to_string(), "Display[Vacation]");
+        assert_eq!(
+            display.to_default_command().unwrap().display_parts().target,
+            "Display[Vacation]"
+        );
 
         let push_command = Command::PushNotify(PushNotify::Show {
             recipient: PushRecipient::Dennis,

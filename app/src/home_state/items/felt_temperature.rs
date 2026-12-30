@@ -6,10 +6,7 @@ use crate::{
         math::{Sigmoid, Tanh},
         unit::{DegreeCelsius, GramPerCubicMeter},
     },
-    home_state::{
-        AbsoluteHumidity, Temperature,
-        calc::{DerivedStateProvider, StateCalculationContext},
-    },
+    home_state::{AbsoluteHumidity, Temperature, calc::StateCalculationContext},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Id, EnumVariants)]
@@ -17,17 +14,13 @@ pub enum FeltTemperature {
     LivingRoom,
 }
 
-pub struct FeltTemperatureStateProvider;
+pub(super) fn calculate(id: FeltTemperature, ctx: &StateCalculationContext) -> Option<DegreeCelsius> {
+    let temperature_dp = ctx.get(id.temperature())?;
+    let abs_humidity_dp = ctx.get(id.abs_humidity())?;
 
-impl DerivedStateProvider<FeltTemperature, DegreeCelsius> for FeltTemperatureStateProvider {
-    fn calculate_current(&self, id: FeltTemperature, ctx: &StateCalculationContext) -> Option<DegreeCelsius> {
-        let temperature_dp = ctx.get(id.temperature())?;
-        let abs_humidity_dp = ctx.get(id.abs_humidity())?;
+    let felt_temp_value = calculate_felt_temperature(temperature_dp.value, abs_humidity_dp.value);
 
-        let felt_temp_value = calculate_felt_temperature(temperature_dp.value, abs_humidity_dp.value);
-
-        Some(felt_temp_value)
-    }
+    Some(felt_temp_value)
 }
 
 impl FeltTemperature {

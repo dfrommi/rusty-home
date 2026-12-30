@@ -1,5 +1,5 @@
 use crate::core::domain::{ApartmentSide, RoomWithWindow};
-use crate::home_state::calc::{DerivedStateProvider, StateCalculationContext};
+use crate::home_state::calc::StateCalculationContext;
 use r#macro::{EnumVariants, Id};
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, EnumVariants, Id)]
@@ -8,26 +8,22 @@ pub enum Opened {
     Side(ApartmentSide),
 }
 
-pub struct OpenedStateProvider;
+pub(super) fn calculate(id: Opened, ctx: &StateCalculationContext) -> Option<bool> {
+    use crate::device_state::Opened as DeviceOpened;
 
-impl DerivedStateProvider<Opened, bool> for OpenedStateProvider {
-    fn calculate_current(&self, id: Opened, ctx: &StateCalculationContext) -> Option<bool> {
-        use crate::device_state::Opened as DeviceOpened;
-
-        match id {
-            // Preserve the existing room behavior with partially available contacts.
-            Opened::Room(room) => DeviceOpened::variants()
+    match id {
+        // Preserve the existing room behavior with partially available contacts.
+        Opened::Room(room) => DeviceOpened::variants()
+            .iter()
+            .filter(|contact| contact.room() == room)
+            .filter_map(|&contact| ctx.device_state(contact).map(|dp| dp.value))
+            .reduce(|a, b| a || b),
+        Opened::Side(side) => any_open(
+            DeviceOpened::variants()
                 .iter()
-                .filter(|contact| contact.room() == room)
-                .filter_map(|&contact| ctx.device_state(contact).map(|dp| dp.value))
-                .reduce(|a, b| a || b),
-            Opened::Side(side) => any_open(
-                DeviceOpened::variants()
-                    .iter()
-                    .filter(|contact| contact.room().side() == side)
-                    .map(|&contact| ctx.device_state(contact).map(|dp| dp.value)),
-            ),
-        }
+                .filter(|contact| contact.room().side() == side)
+                .map(|&contact| ctx.device_state(contact).map(|dp| dp.value)),
+        ),
     }
 }
 

@@ -8,10 +8,7 @@ use crate::{
         timeseries::{DataFrame, DataPoint},
         unit::{DegreeCelsius, Probability, p},
     },
-    home_state::{
-        Occupancy, Presence, Resident, Ventilation,
-        calc::{DerivedStateProvider, StateCalculationContext},
-    },
+    home_state::{Occupancy, Presence, Resident, Ventilation, calc::StateCalculationContext},
     t,
     trigger::{HeatingRequest, UserTrigger, UserTriggerExecution, UserTriggerId, UserTriggerTarget},
 };
@@ -36,16 +33,15 @@ pub enum ControlMode {
     },
 }
 
-pub struct HeatingControlModeStateProvider;
-
-impl DerivedStateProvider<HeatingControlMode, ControlMode> for HeatingControlModeStateProvider {
-    fn calculate_current(&self, id: HeatingControlMode, ctx: &StateCalculationContext) -> Option<ControlMode> {
-        let HeatingControlMode::HeatingZone(zone) = id;
-        let Some(trigger) = ctx.active_trigger(UserTriggerTarget::Heating(zone)) else {
-            return Some(ControlMode::Auto);
-        };
-        Some(control_mode(away(ctx)?, trigger))
-    }
+pub(in crate::home_state::items) fn calculate_control_mode(
+    id: HeatingControlMode,
+    ctx: &StateCalculationContext,
+) -> Option<ControlMode> {
+    let HeatingControlMode::HeatingZone(zone) = id;
+    let Some(trigger) = ctx.active_trigger(UserTriggerTarget::Heating(zone)) else {
+        return Some(ControlMode::Auto);
+    };
+    Some(control_mode(away(ctx)?, trigger))
 }
 
 pub(super) fn away(ctx: &StateCalculationContext) -> Option<DataPoint<bool>> {
@@ -130,58 +126,57 @@ pub enum KitchenScenario {
     Night,
 }
 
-pub struct HeatingScenarioStateProvider;
-
-impl DerivedStateProvider<HeatingScenario, Scenario> for HeatingScenarioStateProvider {
-    fn calculate_current(&self, id: HeatingScenario, ctx: &StateCalculationContext) -> Option<Scenario> {
-        let HeatingScenario::HeatingZone(zone) = id;
-        if zone == HeatingZone::Bathroom {
-            return Some(Scenario::Bathroom);
-        }
-        let routine = if away(ctx)?.value {
-            Routine::Away
-        } else {
-            morning_routine(
-                ctx.get(Ventilation::Room(zone.room_with_window()))
-                    .map(|dp| dp.timestamp),
-            )
-        };
-        let is_occupied = |item: Occupancy| {
-            ctx.all_since(item, t!(1 hours ago))
-                .is_some_and(|history| occupied(&history))
-        };
-        let resident = |item: Resident| ctx.get(item).is_some_and(|state| state.value);
-        Some(match zone {
-            HeatingZone::LivingRoom => {
-                use LivingRoomScenario::*;
-                Scenario::LivingRoom(match routine {
-                    Routine::Away => Away,
-                    Routine::BeforeAiring => BeforeAiring,
-                    Routine::Home if is_occupied(Occupancy::LivingRoomCouch) => Couch,
-                    Routine::Home if t!(22:00 - 5:30).is_now() => Night,
-                    Routine::Home => Daytime,
-                })
-            }
-            HeatingZone::RoomOfRequirements => {
-                Scenario::Office(office(routine, is_occupied(Occupancy::RoomOfRequirementsDesk)))
-            }
-            HeatingZone::Bedroom => Scenario::Bedroom(bedroom(
-                routine,
-                resident(Resident::AnyoneSleeping),
-                resident(Resident::PreparingForSleep),
-            )),
-            HeatingZone::Kitchen => {
-                use KitchenScenario::*;
-                Scenario::Kitchen(match routine {
-                    Routine::Away => Away,
-                    Routine::BeforeAiring => BeforeAiring,
-                    Routine::Home if resident(Resident::AnyoneSleeping) || t!(22:00 - 5:30).is_now() => Night,
-                    Routine::Home => Daytime,
-                })
-            }
-            HeatingZone::Bathroom => Scenario::Bathroom,
-        })
+pub(in crate::home_state::items) fn calculate_scenario(
+    id: HeatingScenario,
+    ctx: &StateCalculationContext,
+) -> Option<Scenario> {
+    let HeatingScenario::HeatingZone(zone) = id;
+    if zone == HeatingZone::Bathroom {
+        return Some(Scenario::Bathroom);
     }
+    let routine = if away(ctx)?.value {
+        Routine::Away
+    } else {
+        morning_routine(
+            ctx.get(Ventilation::Room(zone.room_with_window()))
+                .map(|dp| dp.timestamp),
+        )
+    };
+    let is_occupied = |item: Occupancy| {
+        ctx.all_since(item, t!(1 hours ago))
+            .is_some_and(|history| occupied(&history))
+    };
+    let resident = |item: Resident| ctx.get(item).is_some_and(|state| state.value);
+    Some(match zone {
+        HeatingZone::LivingRoom => {
+            use LivingRoomScenario::*;
+            Scenario::LivingRoom(match routine {
+                Routine::Away => Away,
+                Routine::BeforeAiring => BeforeAiring,
+                Routine::Home if is_occupied(Occupancy::LivingRoomCouch) => Couch,
+                Routine::Home if t!(22:00 - 5:30).is_now() => Night,
+                Routine::Home => Daytime,
+            })
+        }
+        HeatingZone::RoomOfRequirements => {
+            Scenario::Office(office(routine, is_occupied(Occupancy::RoomOfRequirementsDesk)))
+        }
+        HeatingZone::Bedroom => Scenario::Bedroom(bedroom(
+            routine,
+            resident(Resident::AnyoneSleeping),
+            resident(Resident::PreparingForSleep),
+        )),
+        HeatingZone::Kitchen => {
+            use KitchenScenario::*;
+            Scenario::Kitchen(match routine {
+                Routine::Away => Away,
+                Routine::BeforeAiring => BeforeAiring,
+                Routine::Home if resident(Resident::AnyoneSleeping) || t!(22:00 - 5:30).is_now() => Night,
+                Routine::Home => Daytime,
+            })
+        }
+        HeatingZone::Bathroom => Scenario::Bathroom,
+    })
 }
 
 fn occupied(history: &DataFrame<Probability>) -> bool {

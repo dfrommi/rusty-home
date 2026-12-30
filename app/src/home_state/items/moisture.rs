@@ -5,7 +5,7 @@ use crate::core::domain::Room;
 use crate::core::time::{DateTime, Duration};
 use crate::core::timeseries::DataFrame;
 use crate::core::unit::DegreeCelsius;
-use crate::home_state::calc::{DerivedStateProvider, StateCalculationContext};
+use crate::home_state::calc::StateCalculationContext;
 use crate::t;
 
 // Roughly 80% surface RH. A short crossing alone does not establish mould risk.
@@ -16,17 +16,13 @@ pub enum DewPointMargin {
     BedroomCorner,
 }
 
-pub struct DewPointMarginStateProvider;
-
-impl DerivedStateProvider<DewPointMargin, DegreeCelsius> for DewPointMarginStateProvider {
-    fn calculate_current(&self, id: DewPointMargin, ctx: &StateCalculationContext) -> Option<DegreeCelsius> {
-        let surface = ctx.get(Temperature::BedroomCorner)?.value;
-        let dew_point = ctx.get(DewPoint::Room(Room::Bedroom))?.value;
-        ctx.trace(id, "surface", surface);
-        ctx.trace(id, "dew_point", dew_point);
-        let margin = surface - dew_point;
-        margin.0.is_finite().then_some(margin)
-    }
+pub(super) fn dew_point_margin(id: DewPointMargin, ctx: &StateCalculationContext) -> Option<DegreeCelsius> {
+    let surface = ctx.get(Temperature::BedroomCorner)?.value;
+    let dew_point = ctx.get(DewPoint::Room(Room::Bedroom))?.value;
+    ctx.trace(id, "surface", surface);
+    ctx.trace(id, "dew_point", dew_point);
+    let margin = surface - dew_point;
+    margin.0.is_finite().then_some(margin)
 }
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, Id, EnumVariants)]
@@ -34,19 +30,15 @@ pub enum MoistureExposure {
     BedroomCorner,
 }
 
-pub struct MoistureExposureStateProvider;
-
-impl DerivedStateProvider<MoistureExposure, Duration> for MoistureExposureStateProvider {
-    fn calculate_current(&self, id: MoistureExposure, ctx: &StateCalculationContext) -> Option<Duration> {
-        ctx.get(DewPointMargin::BedroomCorner)?;
-        let now = t!(now);
-        let window = t!(24 hours);
-        ctx.trace(id, "window_hours", window.as_hours_f64());
-        ctx.trace(id, "margin_threshold_k", AT_RISK_MARGIN);
-        let since = now - window;
-        let margins = ctx.all_since(DewPointMargin::BedroomCorner, since)?;
-        Some(exposure(&margins, since, now))
-    }
+pub(super) fn moisture_exposure(id: MoistureExposure, ctx: &StateCalculationContext) -> Option<Duration> {
+    ctx.get(DewPointMargin::BedroomCorner)?;
+    let now = t!(now);
+    let window = t!(24 hours);
+    ctx.trace(id, "window_hours", window.as_hours_f64());
+    ctx.trace(id, "margin_threshold_k", AT_RISK_MARGIN);
+    let since = now - window;
+    let margins = ctx.all_since(DewPointMargin::BedroomCorner, since)?;
+    Some(exposure(&margins, since, now))
 }
 
 // Count the time each recorded margin was active. Clip the predecessor to the

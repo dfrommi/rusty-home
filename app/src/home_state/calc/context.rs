@@ -12,21 +12,19 @@ use crate::{
         timeseries::{DataFrame, DataPoint},
     },
     device_state::{DeviceStateClient, DeviceStateId, DeviceStateItem},
-    home_state::{HomeStateDerivedStateProvider, HomeStateId, HomeStateItem, HomeStateValue},
+    home_state::{HomeStateId, HomeStateItem, HomeStateValue, items},
     t,
     trigger::{TriggerClient, UserTriggerExecution, UserTriggerTarget},
 };
 
-pub trait DerivedStateProvider<ID, T> {
-    fn calculate_current(&self, id: ID, context: &StateCalculationContext) -> Option<T>;
-}
+mod memo;
 
 pub struct StateCalculationContext {
     start_time: DateTime,
     device_state_client: DeviceStateClient,
     trigger_client: TriggerClient,
     current: Cache<HomeStateId, DataPoint<HomeStateValue>>,
-    pub(in crate::home_state) heating: crate::home_state::items::HeatingCalculations,
+    memo: memo::Memo,
     prev: StateCalculationResult,
     trace_contexts: HashMap<String, TraceContext>,
 }
@@ -60,7 +58,7 @@ impl StateCalculationContext {
             device_state_client,
             trigger_client,
             current: Cache::new(HomeStateId::variants().len() as u64),
-            heating: Default::default(),
+            memo: Default::default(),
             prev: previous,
             trace_contexts,
         }
@@ -68,6 +66,16 @@ impl StateCalculationContext {
 }
 
 impl StateCalculationContext {
+    /// Share an intermediate result (including `None`) for this update only.
+    /// Use a distinct key type per calculation. Dependencies must be acyclic.
+    pub(in crate::home_state) fn memoize<K, V>(&self, key: K, calculate: impl FnOnce() -> V) -> V
+    where
+        K: Eq + std::hash::Hash + Send + 'static,
+        V: Clone + Send + Sync + 'static,
+    {
+        self.memo.get_or_init(key, calculate)
+    }
+
     pub fn get<S>(&self, id: S) -> Option<DataPoint<S::Type>>
     where
         S: Into<HomeStateId> + HomeStateItem + Clone,
@@ -178,7 +186,7 @@ impl StateCalculationContext {
             ids.iter().map(calculate).collect()
         };
 
-        // Providers may read any previous series. Do not trim or update it until all readers finish.
+        // Calculations may read any previous series. Do not trim or update it until all readers finish.
         self.prev.commit(self.start_time, cutoff, points)
     }
 
@@ -188,7 +196,7 @@ impl StateCalculationContext {
 
     fn get_home_state_value(&self, id: HomeStateId) -> Option<DataPoint<HomeStateValue>> {
         // Moka coalesces concurrent calculations for the same id. This assumes
-        // the provider graph is acyclic; a cycle can block a waiter.
+        // the calculation graph is acyclic; a cycle can block a waiter.
         self.current.optionally_get_with(id, || {
             let calculated_value = self.calculate_new_home_state_value(id)?;
             let previous_dp = self.prev.get_latest(id);
@@ -224,7 +232,7 @@ impl StateCalculationContext {
         let ctx = TraceContext::for_span(&span);
         let _enter = span.enter();
 
-        let calculated_value = HomeStateDerivedStateProvider.calculate_current(id, self);
+        let calculated_value = items::calculate(id, self);
 
         if let Some(ref value) = calculated_value {
             ctx.record("value", value.to_value_string());

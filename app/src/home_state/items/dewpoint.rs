@@ -13,35 +13,31 @@ pub enum DewPoint {
     Outside,
 }
 
-pub struct DewPointStateProvider;
+pub(super) fn calculate(id: DewPoint, ctx: &StateCalculationContext) -> Option<DegreeCelsius> {
+    use crate::device_state::RelativeHumidity as DeviceRelativeHumidity;
+    use crate::device_state::Temperature as DeviceTemperature;
+    use crate::home_state::items::RelativeHumidity as HomeRelativeHumidity;
+    use crate::home_state::items::Temperature as HomeTemperature;
 
-impl DerivedStateProvider<DewPoint, DegreeCelsius> for DewPointStateProvider {
-    fn calculate_current(&self, id: DewPoint, ctx: &StateCalculationContext) -> Option<DegreeCelsius> {
-        use crate::device_state::RelativeHumidity as DeviceRelativeHumidity;
-        use crate::device_state::Temperature as DeviceTemperature;
-        use crate::home_state::items::RelativeHumidity as HomeRelativeHumidity;
-        use crate::home_state::items::Temperature as HomeTemperature;
+    let temperature_dp = match id {
+        DewPoint::Room(room) => ctx.get(HomeTemperature::Room(room))?,
+        DewPoint::Outside => ctx.get(HomeTemperature::Outside)?,
+        DewPoint::BathroomShower => ctx.device_state(DeviceTemperature::BathroomShower)?,
+        DewPoint::BathroomDehumidifier => ctx.device_state(DeviceTemperature::Dehumidifier)?,
+    };
 
-        let temperature_dp = match id {
-            DewPoint::Room(room) => ctx.get(HomeTemperature::Room(room))?,
-            DewPoint::Outside => ctx.get(HomeTemperature::Outside)?,
-            DewPoint::BathroomShower => ctx.device_state(DeviceTemperature::BathroomShower)?,
-            DewPoint::BathroomDehumidifier => ctx.device_state(DeviceTemperature::Dehumidifier)?,
-        };
+    let humidity_dp = match id {
+        DewPoint::Room(room) => ctx.get(HomeRelativeHumidity::Room(room))?,
+        DewPoint::Outside => ctx.get(HomeRelativeHumidity::Outside)?,
+        DewPoint::BathroomShower => ctx.device_state(DeviceRelativeHumidity::BathroomShower)?,
+        DewPoint::BathroomDehumidifier => ctx.device_state(DeviceRelativeHumidity::Dehumidifier)?,
+    };
 
-        let humidity_dp = match id {
-            DewPoint::Room(room) => ctx.get(HomeRelativeHumidity::Room(room))?,
-            DewPoint::Outside => ctx.get(HomeRelativeHumidity::Outside)?,
-            DewPoint::BathroomShower => ctx.device_state(DeviceRelativeHumidity::BathroomShower)?,
-            DewPoint::BathroomDehumidifier => ctx.device_state(DeviceRelativeHumidity::Dehumidifier)?,
-        };
+    let dew_point_value = DewPoint::calculate_dew_point(temperature_dp.value, humidity_dp.value);
+    ctx.trace(id, "temperature", temperature_dp.value);
+    ctx.trace(id, "relative_humidity", humidity_dp.value);
 
-        let dew_point_value = DewPoint::calculate_dew_point(temperature_dp.value, humidity_dp.value);
-        ctx.trace(id, "temperature", temperature_dp.value);
-        ctx.trace(id, "relative_humidity", humidity_dp.value);
-
-        Some(dew_point_value)
-    }
+    Some(dew_point_value)
 }
 
 impl DewPoint {

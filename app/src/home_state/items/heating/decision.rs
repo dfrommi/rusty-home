@@ -10,8 +10,7 @@ use crate::{
     },
     home_state::{
         ControlMode, HeatingActive, HeatingControlMode, HeatingSetPoint, PanelWarmth, PanelWarmthDemand, Temperature,
-        ValveOpening,
-        calc::{DerivedStateProvider, StateCalculationContext},
+        ValveOpening, calc::StateCalculationContext,
     },
     t,
 };
@@ -73,20 +72,14 @@ impl RadiatorDecision {
     }
 }
 
-pub struct HeatingDecisionStateProvider;
-
-impl DerivedStateProvider<HeatingAction, RadiatorAction> for HeatingDecisionStateProvider {
-    fn calculate_current(&self, id: HeatingAction, ctx: &StateCalculationContext) -> Option<RadiatorAction> {
-        let HeatingAction::Radiator(radiator) = id;
-        Some(decision(radiator, ctx)?.action)
-    }
+pub(in crate::home_state::items) fn action(id: HeatingAction, ctx: &StateCalculationContext) -> Option<RadiatorAction> {
+    let HeatingAction::Radiator(radiator) = id;
+    Some(decision(radiator, ctx)?.action)
 }
 
-impl DerivedStateProvider<HeatingReason, RadiatorReason> for HeatingDecisionStateProvider {
-    fn calculate_current(&self, id: HeatingReason, ctx: &StateCalculationContext) -> Option<RadiatorReason> {
-        let HeatingReason::Radiator(radiator) = id;
-        Some(decision(radiator, ctx)?.reason)
-    }
+pub(in crate::home_state::items) fn reason(id: HeatingReason, ctx: &StateCalculationContext) -> Option<RadiatorReason> {
+    let HeatingReason::Radiator(radiator) = id;
+    Some(decision(radiator, ctx)?.reason)
 }
 
 pub(super) fn target_opening(radiator: Radiator, ctx: &StateCalculationContext) -> Option<Percent> {
@@ -94,7 +87,10 @@ pub(super) fn target_opening(radiator: Radiator, ctx: &StateCalculationContext) 
 }
 
 fn decision(radiator: Radiator, ctx: &StateCalculationContext) -> Option<RadiatorDecision> {
-    *ctx.heating.decisions[&radiator].get_or_init(|| calculate(radiator, ctx))
+    #[derive(Hash, PartialEq, Eq)]
+    struct DecisionKey(Radiator);
+
+    ctx.memoize(DecisionKey(radiator), || calculate(radiator, ctx))
 }
 
 fn calculate(radiator: Radiator, ctx: &StateCalculationContext) -> Option<RadiatorDecision> {

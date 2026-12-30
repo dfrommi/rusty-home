@@ -1,7 +1,7 @@
 use crate::{
     core::domain::{HeatingZone, Radiator},
     device_state::ThermostatHeating,
-    home_state::calc::{DerivedStateProvider, StateCalculationContext},
+    home_state::calc::StateCalculationContext,
 };
 use r#macro::{EnumVariants, Id};
 
@@ -11,17 +11,13 @@ pub enum HeatingActive {
     HeatingZone(HeatingZone),
 }
 
-pub struct HeatingActiveStateProvider;
-
-impl DerivedStateProvider<HeatingActive, bool> for HeatingActiveStateProvider {
-    fn calculate_current(&self, id: HeatingActive, ctx: &StateCalculationContext) -> Option<bool> {
-        match id {
-            HeatingActive::Radiator(radiator) => ctx
-                .device_state(ThermostatHeating::Radiator(radiator))
-                .map(|dp| dp.value),
-            HeatingActive::HeatingZone(zone) => {
-                zone_heating(zone, |radiator| ctx.get(HeatingActive::Radiator(radiator)).map(|dp| dp.value))
-            }
+pub(in crate::home_state::items) fn calculate(id: HeatingActive, ctx: &StateCalculationContext) -> Option<bool> {
+    match id {
+        HeatingActive::Radiator(radiator) => ctx
+            .device_state(ThermostatHeating::Radiator(radiator))
+            .map(|dp| dp.value),
+        HeatingActive::HeatingZone(zone) => {
+            zone_heating(zone, |radiator| ctx.get(HeatingActive::Radiator(radiator)).map(|dp| dp.value))
         }
     }
 }

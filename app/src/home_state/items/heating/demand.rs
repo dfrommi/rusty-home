@@ -8,10 +8,7 @@ use super::scenario::{
 };
 use crate::{
     core::{domain::HeatingZone, range::Range, unit::DegreeCelsius},
-    home_state::{
-        DewPointMargin, RiskOfMould,
-        calc::{DerivedStateProvider, StateCalculationContext},
-    },
+    home_state::{DewPointMargin, RiskOfMould, calc::StateCalculationContext},
     t,
 };
 
@@ -48,25 +45,27 @@ impl HeatDemand {
     }
 }
 
-pub struct PanelWarmthDemandStateProvider;
-
-impl DerivedStateProvider<PanelWarmthDemand, PanelWarmth> for PanelWarmthDemandStateProvider {
-    fn calculate_current(&self, id: PanelWarmthDemand, ctx: &StateCalculationContext) -> Option<PanelWarmth> {
-        match id {
-            PanelWarmthDemand::Comfort(zone) => Some(comfort_demand(zone, ctx)?.warmth),
-            // Building protection only requests air temperature, never panel warmth.
-            PanelWarmthDemand::HeatingZone(zone) => match ctx.get(HeatingControlMode::HeatingZone(zone))?.value {
-                ControlMode::Manual { .. } => Some(PanelWarmth::None),
-                ControlMode::Auto | ControlMode::Off { .. } => Some(ctx.get(PanelWarmthDemand::Comfort(zone))?.value),
-            },
-        }
+pub(in crate::home_state::items) fn calculate(
+    id: PanelWarmthDemand,
+    ctx: &StateCalculationContext,
+) -> Option<PanelWarmth> {
+    match id {
+        PanelWarmthDemand::Comfort(zone) => Some(comfort_demand(zone, ctx)?.warmth),
+        // Building protection only requests air temperature, never panel warmth.
+        PanelWarmthDemand::HeatingZone(zone) => match ctx.get(HeatingControlMode::HeatingZone(zone))?.value {
+            ControlMode::Manual { .. } => Some(PanelWarmth::None),
+            ControlMode::Auto | ControlMode::Off { .. } => Some(ctx.get(PanelWarmthDemand::Comfort(zone))?.value),
+        },
     }
 }
 
-pub(super) fn comfort_demand(zone: HeatingZone, ctx: &StateCalculationContext) -> Option<&HeatDemand> {
-    ctx.heating.comfort[&zone]
-        .get_or_init(|| Some(comfort(ctx.get(HeatingScenario::HeatingZone(zone))?.value)))
-        .as_ref()
+pub(super) fn comfort_demand(zone: HeatingZone, ctx: &StateCalculationContext) -> Option<HeatDemand> {
+    #[derive(Hash, PartialEq, Eq)]
+    struct ComfortKey(HeatingZone);
+
+    ctx.memoize(ComfortKey(zone), || {
+        Some(comfort(ctx.get(HeatingScenario::HeatingZone(zone))?.value))
+    })
 }
 
 pub(super) fn building_protection(zone: HeatingZone, ctx: &StateCalculationContext) -> Range<DegreeCelsius> {

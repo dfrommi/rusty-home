@@ -9,7 +9,6 @@ mod context;
 mod result;
 mod snapshot;
 
-pub use context::DerivedStateProvider;
 pub use context::StateCalculationContext;
 pub use result::StateCalculationResult;
 

@@ -16,19 +16,15 @@ pub enum Occupancy {
     RoomOfRequirementsDesk,
 }
 
-pub struct OccupancyStateProvider;
-
-impl DerivedStateProvider<Occupancy, Probability> for OccupancyStateProvider {
-    fn calculate_current(&self, id: Occupancy, ctx: &StateCalculationContext) -> Option<Probability> {
-        let since = t!(1 hours ago);
-        let presence = match id {
-            Occupancy::LivingRoomCouch | Occupancy::LivingRoomCouchShort => {
-                ctx.all_since(Presence::LivingRoomCouch, since)?
-            }
-            Occupancy::RoomOfRequirementsDesk => ctx.all_since(IsRunning::RoomOfRequirementsMonitor, since)?,
-        };
-        id.calculate(presence)
-    }
+pub(super) fn calculate(id: Occupancy, ctx: &StateCalculationContext) -> Option<Probability> {
+    let since = t!(1 hours ago);
+    let presence = match id {
+        Occupancy::LivingRoomCouch | Occupancy::LivingRoomCouchShort => {
+            ctx.all_since(Presence::LivingRoomCouch, since)?
+        }
+        Occupancy::RoomOfRequirementsDesk => ctx.all_since(IsRunning::RoomOfRequirementsMonitor, since)?,
+    };
+    id.calculate(presence)
 }
 
 impl Occupancy {

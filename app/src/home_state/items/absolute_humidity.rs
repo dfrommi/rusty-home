@@ -13,33 +13,29 @@ pub enum AbsoluteHumidity {
     Outside,
 }
 
-pub struct AbsoluteHumidityStateProvider;
+pub(super) fn calculate(id: AbsoluteHumidity, ctx: &StateCalculationContext) -> Option<GramPerCubicMeter> {
+    use crate::device_state::RelativeHumidity as DeviceRelativeHumidity;
+    use crate::device_state::Temperature as DeviceTemperature;
+    use crate::home_state::items::RelativeHumidity as HomeRelativeHumidity;
+    use crate::home_state::items::Temperature as HomeTemperature;
 
-impl DerivedStateProvider<AbsoluteHumidity, GramPerCubicMeter> for AbsoluteHumidityStateProvider {
-    fn calculate_current(&self, id: AbsoluteHumidity, ctx: &StateCalculationContext) -> Option<GramPerCubicMeter> {
-        use crate::device_state::RelativeHumidity as DeviceRelativeHumidity;
-        use crate::device_state::Temperature as DeviceTemperature;
-        use crate::home_state::items::RelativeHumidity as HomeRelativeHumidity;
-        use crate::home_state::items::Temperature as HomeTemperature;
+    let temperature_dp = match id {
+        AbsoluteHumidity::Room(room) => ctx.get(HomeTemperature::Room(room))?,
+        AbsoluteHumidity::Outside => ctx.get(HomeTemperature::Outside)?,
+        AbsoluteHumidity::BathroomShower => ctx.device_state(DeviceTemperature::BathroomShower)?,
+        AbsoluteHumidity::BathroomDehumidifier => ctx.device_state(DeviceTemperature::Dehumidifier)?,
+    };
 
-        let temperature_dp = match id {
-            AbsoluteHumidity::Room(room) => ctx.get(HomeTemperature::Room(room))?,
-            AbsoluteHumidity::Outside => ctx.get(HomeTemperature::Outside)?,
-            AbsoluteHumidity::BathroomShower => ctx.device_state(DeviceTemperature::BathroomShower)?,
-            AbsoluteHumidity::BathroomDehumidifier => ctx.device_state(DeviceTemperature::Dehumidifier)?,
-        };
+    let humidity_dp = match id {
+        AbsoluteHumidity::Room(room) => ctx.get(HomeRelativeHumidity::Room(room))?,
+        AbsoluteHumidity::Outside => ctx.get(HomeRelativeHumidity::Outside)?,
+        AbsoluteHumidity::BathroomShower => ctx.device_state(DeviceRelativeHumidity::BathroomShower)?,
+        AbsoluteHumidity::BathroomDehumidifier => ctx.device_state(DeviceRelativeHumidity::Dehumidifier)?,
+    };
 
-        let humidity_dp = match id {
-            AbsoluteHumidity::Room(room) => ctx.get(HomeRelativeHumidity::Room(room))?,
-            AbsoluteHumidity::Outside => ctx.get(HomeRelativeHumidity::Outside)?,
-            AbsoluteHumidity::BathroomShower => ctx.device_state(DeviceRelativeHumidity::BathroomShower)?,
-            AbsoluteHumidity::BathroomDehumidifier => ctx.device_state(DeviceRelativeHumidity::Dehumidifier)?,
-        };
+    let abs_humidity_value = AbsoluteHumidity::calculate_abs_humidity(temperature_dp.value, humidity_dp.value);
 
-        let abs_humidity_value = AbsoluteHumidity::calculate_abs_humidity(temperature_dp.value, humidity_dp.value);
-
-        Some(abs_humidity_value)
-    }
+    Some(abs_humidity_value)
 }
 
 impl AbsoluteHumidity {

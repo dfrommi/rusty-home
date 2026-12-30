@@ -1,9 +1,6 @@
 use r#macro::{EnumVariants, Id};
 
-use crate::{
-    core::unit::FanSpeed,
-    home_state::calc::{DerivedStateProvider, StateCalculationContext},
-};
+use crate::{core::unit::FanSpeed, home_state::calc::StateCalculationContext};
 
 #[derive(
     Debug,
@@ -24,16 +21,12 @@ pub enum FanActivity {
     LivingRoomAirPurifier,
 }
 
-pub struct FanActivityStateProvider;
+pub(super) fn calculate(id: FanActivity, ctx: &StateCalculationContext) -> Option<FanSpeed> {
+    use crate::device_state::FanActivity as DeviceFanActivity;
 
-impl DerivedStateProvider<FanActivity, FanSpeed> for FanActivityStateProvider {
-    fn calculate_current(&self, id: FanActivity, ctx: &StateCalculationContext) -> Option<FanSpeed> {
-        use crate::device_state::FanActivity as DeviceFanActivity;
-
-        ctx.device_state(match id {
-            FanActivity::BedroomDehumidifier => DeviceFanActivity::BedroomDehumidifier,
-            FanActivity::LivingRoomAirPurifier => DeviceFanActivity::LivingRoomAirPurifier,
-        })
-        .map(|dp| dp.value)
-    }
+    ctx.device_state(match id {
+        FanActivity::BedroomDehumidifier => DeviceFanActivity::BedroomDehumidifier,
+        FanActivity::LivingRoomAirPurifier => DeviceFanActivity::LivingRoomAirPurifier,
+    })
+    .map(|dp| dp.value)
 }

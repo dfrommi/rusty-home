@@ -1,6 +1,6 @@
 use crate::core::time::DateTimeRange;
 use crate::home_state::IsRunning;
-use crate::home_state::calc::{DerivedStateProvider, StateCalculationContext};
+use crate::home_state::calc::StateCalculationContext;
 use crate::home_state::items::ventilation::Ventilation;
 use crate::t;
 use crate::{core::time::DateTime, device_state::LastButtonPress};
@@ -15,31 +15,27 @@ pub enum Resident {
     PreparingForSleep,
 }
 
-pub struct ResidentStateProvider;
+pub(super) fn calculate(id: Resident, ctx: &StateCalculationContext) -> Option<bool> {
+    match id {
+        Resident::AnyoneSleeping => {
+            let ventilation = ctx.get(Ventilation::AcrossAllRooms)?;
+            let tv_on = ctx.get(IsRunning::LivingRoomTv)?;
+            let bedframe_off = ctx.device_state(LastButtonPress::BedframeOff).map(|dp| dp.value);
 
-impl DerivedStateProvider<Resident, bool> for ResidentStateProvider {
-    fn calculate_current(&self, id: Resident, ctx: &StateCalculationContext) -> Option<bool> {
-        match id {
-            Resident::AnyoneSleeping => {
-                let ventilation = ctx.get(Ventilation::AcrossAllRooms)?;
-                let tv_on = ctx.get(IsRunning::LivingRoomTv)?;
-                let bedframe_off = ctx.device_state(LastButtonPress::BedframeOff).map(|dp| dp.value);
+            sleeping(tv_on, ventilation, bedframe_off)
+        }
 
-                sleeping(tv_on, ventilation, bedframe_off)
-            }
+        Resident::AnyoneOnCouch => ctx.get(Presence::LivingRoomCouch).map(|dp| dp.value),
+        Resident::PreparingForSleep => {
+            let Some(time_range) = t!(22:30 - 3:00).active() else {
+                tracing::trace!("Not preparing for sleep, because out of going-to-bed range");
+                return Some(false);
+            };
 
-            Resident::AnyoneOnCouch => ctx.get(Presence::LivingRoomCouch).map(|dp| dp.value),
-            Resident::PreparingForSleep => {
-                let Some(time_range) = t!(22:30 - 3:00).active() else {
-                    tracing::trace!("Not preparing for sleep, because out of going-to-bed range");
-                    return Some(false);
-                };
+            let sleeping = ctx.get(Resident::AnyoneSleeping)?;
+            let tv_states = ctx.all_since(IsRunning::LivingRoomTv, *time_range.start())?;
 
-                let sleeping = ctx.get(Resident::AnyoneSleeping)?;
-                let tv_states = ctx.all_since(IsRunning::LivingRoomTv, *time_range.start())?;
-
-                pre_sleep(time_range, sleeping, tv_states)
-            }
+            pre_sleep(time_range, sleeping, tv_states)
         }
     }
 }

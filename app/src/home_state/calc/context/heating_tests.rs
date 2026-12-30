@@ -1,4 +1,4 @@
-//! Exercise the real home-state providers and the radiator plan without dispatching commands.
+//! Exercise the real home-state calculations and the radiator plan without dispatching commands.
 use super::*;
 use crate::{
     automation::{RuleEvaluationContext, decide, resource_plans},

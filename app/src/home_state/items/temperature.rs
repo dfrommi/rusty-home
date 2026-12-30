@@ -6,7 +6,7 @@ use crate::core::time::DateTime;
 use crate::core::timeseries::DataFrame;
 use crate::core::unit::{DegreeCelsius, Meter};
 use crate::home_state::TemperatureChange;
-use crate::home_state::calc::{DerivedStateProvider, StateCalculationContext};
+use crate::home_state::calc::StateCalculationContext;
 use crate::t;
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq, Id, EnumVariants)]
@@ -30,76 +30,70 @@ const WALL_F_RSI: f64 = 0.78;
 const WALL_TAU_HOURS: f64 = 8.0;
 const CORNER_STORED_SHARE: f64 = 0.6;
 
-pub struct TemperatureStateProvider;
+pub(super) fn calculate(id: Temperature, ctx: &StateCalculationContext) -> Option<DegreeCelsius> {
+    use crate::device_state::Temperature as DeviceTemperature;
 
-impl DerivedStateProvider<Temperature, DegreeCelsius> for TemperatureStateProvider {
-    fn calculate_current(&self, id: Temperature, ctx: &StateCalculationContext) -> Option<DegreeCelsius> {
-        use crate::device_state::Temperature as DeviceTemperature;
+    match id {
+        Temperature::Outside => ctx.device_state(DeviceTemperature::Outside)?.value,
+        Temperature::Room(room) => match room {
+            Room::LivingRoom => ctx.device_state(DeviceTemperature::LivingRoomTado)?.value,
+            Room::RoomOfRequirements => ctx.device_state(DeviceTemperature::RoomOfRequirementsTado)?.value,
+            //estimate temperature in the middle of the bed
+            Room::Bedroom => calculate_weighted_temperature(&[
+                (ctx.device_state(DeviceTemperature::BedroomTado)?.value, Meter(2.4)),
+                (ctx.device_state(DeviceTemperature::Bedroom)?.value, Meter(0.8)),
+            ])?,
+            Room::Kitchen => ctx.device_state(DeviceTemperature::Kitchen)?.value,
+            Room::Bathroom => {
+                let shower = ctx.device_state(DeviceTemperature::BathroomShower);
+                let dehumidifier = ctx.device_state(DeviceTemperature::Dehumidifier);
 
-        match id {
-            Temperature::Outside => ctx.device_state(DeviceTemperature::Outside)?.value,
-            Temperature::Room(room) => match room {
-                Room::LivingRoom => ctx.device_state(DeviceTemperature::LivingRoomTado)?.value,
-                Room::RoomOfRequirements => ctx.device_state(DeviceTemperature::RoomOfRequirementsTado)?.value,
-                //estimate temperature in the middle of the bed
-                Room::Bedroom => calculate_weighted_temperature(&[
-                    (ctx.device_state(DeviceTemperature::BedroomTado)?.value, Meter(2.4)),
-                    (ctx.device_state(DeviceTemperature::Bedroom)?.value, Meter(0.8)),
-                ])?,
-                Room::Kitchen => ctx.device_state(DeviceTemperature::Kitchen)?.value,
-                Room::Bathroom => {
-                    let shower = ctx.device_state(DeviceTemperature::BathroomShower);
-                    let dehumidifier = ctx.device_state(DeviceTemperature::Dehumidifier);
-
-                    match (shower, dehumidifier) {
-                        (Some(shower), Some(dehumidifier)) => {
-                            DegreeCelsius((shower.value.0 + dehumidifier.value.0) / 2.0)
-                        }
-                        (Some(shower), None) => shower.value,
-                        (None, Some(dehumidifier)) => dehumidifier.value,
-                        (None, None) => return None,
-                    }
+                match (shower, dehumidifier) {
+                    (Some(shower), Some(dehumidifier)) => DegreeCelsius((shower.value.0 + dehumidifier.value.0) / 2.0),
+                    (Some(shower), None) => shower.value,
+                    (None, Some(dehumidifier)) => dehumidifier.value,
+                    (None, None) => return None,
                 }
-            },
-            Temperature::Radiator(thermostat) => ctx.device_state(DeviceTemperature::Radiator(thermostat))?.value,
-            Temperature::ThermostatExternal(radiator) => {
-                ctx.device_state(DeviceTemperature::ThermostatExternal(radiator))?.value
             }
-            Temperature::RadiatorPipe(radiator) => ctx.device_state(DeviceTemperature::RadiatorPipe(radiator))?.value,
-            Temperature::StoredWall(room) => {
-                // all_since alone can return retained data when current inputs are missing.
-                ctx.get(Temperature::Room(room))?;
-                ctx.get(Temperature::Outside)?;
-                let now = t!(now);
-                let since = now - t!(24 hours); // Three time constants within the 25 h retention.
-                let indoor = lagged_temperature(&ctx.all_since(Temperature::Room(room), since)?, now)?;
-                let outside = lagged_temperature(&ctx.all_since(Temperature::Outside, since)?, now)?;
-                ctx.trace(id, "lagged_room", indoor);
-                ctx.trace(id, "lagged_outside", outside);
-                ctx.trace(id, "tau_hours", WALL_TAU_HOURS);
-                ctx.trace(id, "f_rsi", WALL_F_RSI);
-                // Avoid persisting a change on every tick as the wall approaches equilibrium.
-                round_to_one_decimal(equilibrium(indoor, outside))
-            }
-            Temperature::RoomIn15Minutes(room) => {
-                let current = ctx.get(Temperature::Room(room))?.value;
-                let change = ctx.get(TemperatureChange::Room(room))?.value;
-                current + change.per(t!(15 minutes))
-            }
-            Temperature::BedroomCorner => {
-                let room = ctx.get(Temperature::Room(Room::Bedroom))?.value;
-                let outside = ctx.get(Temperature::Outside)?.value;
-                let stored = ctx.get(Temperature::StoredWall(Room::Bedroom))?.value;
-                ctx.trace(id, "t_room", room);
-                ctx.trace(id, "t_outside", outside);
-                ctx.trace(id, "stored_wall", stored);
-                ctx.trace(id, "stored_share", CORNER_STORED_SHARE);
-                ctx.trace(id, "f_rsi", WALL_F_RSI);
-                corner_temperature(room, outside, stored)
-            }
+        },
+        Temperature::Radiator(thermostat) => ctx.device_state(DeviceTemperature::Radiator(thermostat))?.value,
+        Temperature::ThermostatExternal(radiator) => {
+            ctx.device_state(DeviceTemperature::ThermostatExternal(radiator))?.value
         }
-        .into()
+        Temperature::RadiatorPipe(radiator) => ctx.device_state(DeviceTemperature::RadiatorPipe(radiator))?.value,
+        Temperature::StoredWall(room) => {
+            // all_since alone can return retained data when current inputs are missing.
+            ctx.get(Temperature::Room(room))?;
+            ctx.get(Temperature::Outside)?;
+            let now = t!(now);
+            let since = now - t!(24 hours); // Three time constants within the 25 h retention.
+            let indoor = lagged_temperature(&ctx.all_since(Temperature::Room(room), since)?, now)?;
+            let outside = lagged_temperature(&ctx.all_since(Temperature::Outside, since)?, now)?;
+            ctx.trace(id, "lagged_room", indoor);
+            ctx.trace(id, "lagged_outside", outside);
+            ctx.trace(id, "tau_hours", WALL_TAU_HOURS);
+            ctx.trace(id, "f_rsi", WALL_F_RSI);
+            // Avoid persisting a change on every tick as the wall approaches equilibrium.
+            round_to_one_decimal(equilibrium(indoor, outside))
+        }
+        Temperature::RoomIn15Minutes(room) => {
+            let current = ctx.get(Temperature::Room(room))?.value;
+            let change = ctx.get(TemperatureChange::Room(room))?.value;
+            current + change.per(t!(15 minutes))
+        }
+        Temperature::BedroomCorner => {
+            let room = ctx.get(Temperature::Room(Room::Bedroom))?.value;
+            let outside = ctx.get(Temperature::Outside)?.value;
+            let stored = ctx.get(Temperature::StoredWall(Room::Bedroom))?.value;
+            ctx.trace(id, "t_room", room);
+            ctx.trace(id, "t_outside", outside);
+            ctx.trace(id, "stored_wall", stored);
+            ctx.trace(id, "stored_share", CORNER_STORED_SHARE);
+            ctx.trace(id, "f_rsi", WALL_F_RSI);
+            corner_temperature(room, outside, stored)
+        }
     }
+    .into()
 }
 
 fn equilibrium(room: DegreeCelsius, outside: DegreeCelsius) -> DegreeCelsius {

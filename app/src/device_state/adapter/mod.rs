@@ -1,8 +1,8 @@
 pub mod db;
-pub mod energy_meter;
 pub mod homeassistant;
 pub mod hue;
 pub mod lgtv;
+pub mod manual_observation;
 pub mod tado;
 pub mod tasmota;
 pub mod thermostat;

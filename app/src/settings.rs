@@ -8,6 +8,8 @@ use crate::device_state::DeviceAvailabilityConfig;
 pub struct Settings {
     pub database: DatabaseConfig,
     pub mqtt: MqttConfig,
+    #[serde(default)]
+    pub observation_users: Vec<crate::manual_observation::ObservationUser>,
     pub http_server: HttpServerConfig,
     pub monitoring: MonitoringConfig,
     pub homebridge: crate::frontends::homekit::Homekit,

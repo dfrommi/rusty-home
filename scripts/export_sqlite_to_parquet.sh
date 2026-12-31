@@ -71,9 +71,28 @@ COPY (
     FROM src.energy_reading ORDER BY timestamp_us, id
 ) TO 'energy_reading.parquet' (FORMAT parquet, COMPRESSION zstd);
 
+-- Older snapshots lack observations; fresh installations lack legacy feedback.
+-- Publish typed empty files too, so a previous export cannot leak stale rows.
+CREATE TEMP TABLE empty_observations (id BIGINT, type VARCHAR, name VARCHAR, value VARCHAR,
+                                      unit VARCHAR, context VARCHAR, sender VARCHAR, timestamp_us BIGINT);
+SET VARIABLE observations_source = (
+    SELECT IF(count(*) > 0, 'src.manual_observation', 'empty_observations')
+    FROM information_schema.tables WHERE table_catalog = 'src' AND table_name = 'manual_observation'
+);
+COPY (
+    SELECT id, make_timestamptz(timestamp_us) AS timestamp, type, name, value::JSON AS value,
+           unit, context::JSON AS context, sender
+    FROM query_table(getvariable('observations_source')) ORDER BY timestamp_us, id
+) TO 'manual_observation.parquet' (FORMAT parquet, COMPRESSION zstd);
+
+CREATE TEMP TABLE empty_feedback (id BIGINT, recorded_at_us BIGINT, sender VARCHAR, text VARCHAR);
+SET VARIABLE feedback_source = (
+    SELECT IF(count(*) > 0, 'src.feedback', 'empty_feedback')
+    FROM information_schema.tables WHERE table_catalog = 'src' AND table_name = 'feedback'
+);
 COPY (
     SELECT id, make_timestamptz(recorded_at_us) AS recorded_at, sender, text
-    FROM src.feedback ORDER BY recorded_at_us, id
+    FROM query_table(getvariable('feedback_source')) ORDER BY recorded_at_us, id
 ) TO 'feedback.parquet' (FORMAT parquet, COMPRESSION zstd);
 
 COPY (

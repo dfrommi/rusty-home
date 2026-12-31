@@ -24,9 +24,9 @@ use crate::{
         adapter::{
             IncomingDataSource,
             db::{SQLiteDeviceAvailabilityRepository, SQLiteDeviceStateRepository},
-            energy_meter::EnergyMeterIncomingDataSource,
             homeassistant::HomeAssistantIncomingDataSource,
             lgtv::LgtvIncomingDataSource,
+            manual_observation::ManualObservationIncomingDataSource,
             tado::TadoIncomingDataSource,
             tasmota::TasmotaIncomingDataSource,
             thermostat::ThermostatIncomingDataSource,
@@ -35,7 +35,7 @@ use crate::{
         availability_service::DeviceAvailabilityService,
         state_service::DeviceStateService,
     },
-    frontends::energy_meter::EnergyReading,
+    manual_observation::ManualObservationEvent,
 };
 
 #[derive(Clone)]
@@ -52,7 +52,7 @@ pub struct DeviceStateModule {
     hue_ds: adapter::hue::HueIncomingDataSource,
     ha_ds: HomeAssistantIncomingDataSource,
     lgtv_ds: LgtvIncomingDataSource,
-    energy_meter_ds: EnergyMeterIncomingDataSource,
+    manual_observation_ds: ManualObservationIncomingDataSource,
     tado_ds: TadoIncomingDataSource,
 }
 
@@ -63,7 +63,7 @@ impl DeviceStateModule {
         lgtv: &LgTvClient,
         ha_client: HomeAssistantClient,
         hue: &crate::client::HueClient,
-        energy_reading_rx: EventListener<DataPoint<EnergyReading>>,
+        manual_observation_rx: EventListener<ManualObservationEvent>,
         tado: &crate::settings::TadoSettings,
         availability_config: DeviceAvailabilityConfig,
         sqlite_database: SQLiteDatabase,
@@ -78,7 +78,7 @@ impl DeviceStateModule {
         let hue_ds = adapter::hue::HueIncomingDataSource(hue.subscribe());
         let ha_ds = HomeAssistantIncomingDataSource::new(ha_client).await?;
         let lgtv_ds = LgtvIncomingDataSource::new(lgtv).await?;
-        let energy_meter_ds = EnergyMeterIncomingDataSource::new(energy_reading_rx);
+        let manual_observation_ds = ManualObservationIncomingDataSource::new(manual_observation_rx);
         let tado_ds = TadoIncomingDataSource::new(tado).context("Error creating Tado adapter")?;
 
         let client = DeviceStateClient::new(sqlite_database, availability_config, changes, updates)?;
@@ -90,7 +90,7 @@ impl DeviceStateModule {
             hue_ds,
             ha_ds,
             lgtv_ds,
-            energy_meter_ds,
+            manual_observation_ds,
             tado_ds,
         })
     }
@@ -106,7 +106,7 @@ impl DeviceStateModule {
         items.extend(self.thermostat_ds.availability_items());
         items.extend(self.ha_ds.availability_items());
         items.extend(self.lgtv_ds.availability_items());
-        items.extend(self.energy_meter_ds.availability_items());
+        items.extend(self.manual_observation_ds.availability_items());
         items.extend(self.tado_ds.availability_items());
 
         self.client.availability_service.initialize(items)
@@ -122,7 +122,7 @@ impl DeviceStateModule {
             () = self.client.run_source(self.hue_ds) => "Hue",
             () = self.client.run_source(self.ha_ds) => "HomeAssistant",
             () = self.client.run_source(self.lgtv_ds) => "LGTV",
-            () = self.client.run_source(self.energy_meter_ds) => "EnergyMeter",
+            () = self.client.run_source(self.manual_observation_ds) => "ManualObservation",
             () = self.client.run_source(self.tado_ds) => "Tado",
         };
         tracing::error!("Device state data source {} closed; stopping device state module", source);

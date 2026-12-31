@@ -17,6 +17,7 @@ mod core;
 mod device_state;
 mod frontends;
 mod home_state;
+mod manual_observation;
 mod observability;
 mod runtime;
 mod series_catalog;
@@ -39,7 +40,7 @@ pub async fn main() -> anyhow::Result<()> {
 
     let infrastructure = Infrastructure::init(&settings).await?;
 
-    let (energy_tx, energy_rx) = event_channel(1_024, "device_state.energy");
+    let (manual_observation_tx, manual_observation_rx) = event_channel(1_024, "device_state.manual_observation");
     let (reports_tx, reports_rx) = event_channel(4_096, "device_state.thermostat_reports");
     let (device_changes_tx, device_changes_rx) = tokio::sync::watch::channel(());
     let (trigger_tx, trigger_rx) = event_channel(4_096, "home_state.triggers");
@@ -65,7 +66,7 @@ pub async fn main() -> anyhow::Result<()> {
         &lgtv,
         ha.clone(),
         &hue,
-        energy_rx,
+        manual_observation_rx,
         &settings.tado,
         settings.device_availability.clone(),
         infrastructure.sqlite_database.clone(),
@@ -76,10 +77,10 @@ pub async fn main() -> anyhow::Result<()> {
     )
     .await?;
     device_state_module.initialize_availability()?;
-    let energy_meter = frontends::energy_meter::EnergyMeter::new(infrastructure.sqlite_database.clone(), energy_tx)?;
-    if let Err(e) = energy_meter.publish_initial_readings() {
-        tracing::error!("Error loading initial state for Energy Reading: {:?}", e);
-    }
+    let observations = manual_observation::ManualObservationModule::new(
+        infrastructure.sqlite_database.clone(),
+        manual_observation_tx,
+    )?;
 
     let trigger_module = trigger::TriggerModule::new(infrastructure.sqlite_database.clone(), trigger_tx)?;
     let mut home_state_module = HomeStateModule::new(
@@ -130,11 +131,10 @@ pub async fn main() -> anyhow::Result<()> {
         device_state_module.client(),
     );
 
-    let feedback = frontends::feedback::Feedback::new(infrastructure.sqlite_database.clone())?;
     let http_server_exec = async move {
         settings
             .http_server
-            .run_server(move || vec![energy_meter.new_web_service(), feedback.new_web_service()])
+            .run_server(move || vec![observations.new_web_service(settings.observation_users.clone())])
             .await
             .expect("HTTP server execution failed");
     };

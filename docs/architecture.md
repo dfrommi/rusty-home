@@ -6,6 +6,10 @@ Shared protocol clients own wire formats and transports, not device selection. S
 
 **Measurement and control mappings are independent.** A logical name shared by a sensor and a command does not establish that they refer to the same physical device. Verify both mappings separately.
 
+## SQLite repositories
+
+Prefer repository instances over standalone schema and query functions. Create the tables and indexes in the repository constructor, and require an instance for reads and writes. Keep construction private to the adapter so callers cannot bypass initialization. Pass the connection to each operation so the client can use one transaction across repositories.
+
 ## Persistent identities
 
 State history belongs to a stable tag ID, not its display name. Before deploying a rename, migrate the existing tag in place. Otherwise startup can create a new series and strand the old history. The tag supplies the type for stored JSON; preserve payload compatibility or migrate old rows.
